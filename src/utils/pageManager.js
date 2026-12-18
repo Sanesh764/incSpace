@@ -1,5 +1,53 @@
 let fallbackCounter = 0
 
+export const BOARD_MODES = {
+  NOTEBOOK: 'notebook',
+  FULLSCREEN_NOTEBOOK: 'fullscreen-notebook',
+  CANVAS: 'canvas',
+}
+
+export function isPagedNotebookMode(mode) {
+  return (
+    mode === BOARD_MODES.NOTEBOOK ||
+    mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+  )
+}
+
+export const PAGE_FORMATS = {
+  A4: 'a4',
+  FULLSCREEN: 'fullscreen',
+}
+
+export const DEFAULT_FULLSCREEN_LOGICAL_SIZE = {
+  width: 1280,
+  height: 720,
+}
+
+/**
+ * Normalizes a page format, treating legacy pages without a format field as 'a4'.
+ */
+export function getPageFormat(page) {
+  return page?.format === PAGE_FORMATS.FULLSCREEN
+    ? PAGE_FORMATS.FULLSCREEN
+    : PAGE_FORMATS.A4
+}
+
+/**
+ * Computes normalized, aspect-ratio-preserving logical dimensions for a Full Screen page
+ * based on the available drawing workspace dimensions at creation time.
+ */
+export function computeFullScreenLogicalSize(containerWidth, containerHeight) {
+  const w = Number(containerWidth)
+  const h = Number(containerHeight)
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return { ...DEFAULT_FULLSCREEN_LOGICAL_SIZE }
+  }
+  const logicalWidth = 1280
+  const rawHeight = Math.round(logicalWidth * (h / w))
+  const logicalHeight = Math.min(1600, Math.max(480, rawHeight))
+  return { width: logicalWidth, height: logicalHeight }
+}
+
 /**
  * Generates a unique, serializable page identifier.
  */
@@ -21,20 +69,44 @@ export function createPage({
   id = createPageId(),
   name = 'Page 1',
   order = 0,
+  format = PAGE_FORMATS.A4,
   orientation = 'portrait',
-  backgroundColor = '#ffffff',
+  logicalWidth = null,
+  logicalHeight = null,
+  backgroundColor = '#151515',
   paperPattern = 'lined',
   canvasData = null,
 } = {}) {
-  return {
+  const normalizedFormat =
+    format === PAGE_FORMATS.FULLSCREEN
+      ? PAGE_FORMATS.FULLSCREEN
+      : PAGE_FORMATS.A4
+
+  const base = {
     id,
     name,
     order,
+    format: normalizedFormat,
     orientation,
     backgroundColor,
     paperPattern,
     canvasData,
   }
+
+  if (normalizedFormat === PAGE_FORMATS.FULLSCREEN) {
+    const validW = Number(logicalWidth)
+    const validH = Number(logicalHeight)
+    base.logicalWidth =
+      Number.isFinite(validW) && validW > 0
+        ? Math.round(validW)
+        : DEFAULT_FULLSCREEN_LOGICAL_SIZE.width
+    base.logicalHeight =
+      Number.isFinite(validH) && validH > 0
+        ? Math.round(validH)
+        : DEFAULT_FULLSCREEN_LOGICAL_SIZE.height
+  }
+
+  return base
 }
 
 /**
@@ -61,8 +133,11 @@ export function addPageToList(pages, options = {}) {
   const newPage = createPage({
     name: options.name ?? `Page ${nextNumber}`,
     order: pages.length,
+    format: options.format ?? PAGE_FORMATS.A4,
     orientation: options.orientation ?? 'portrait',
-    backgroundColor: options.backgroundColor ?? '#ffffff',
+    logicalWidth: options.logicalWidth ?? null,
+    logicalHeight: options.logicalHeight ?? null,
+    backgroundColor: options.backgroundColor ?? '#151515',
     paperPattern: options.paperPattern ?? 'lined',
     canvasData: null,
   })
@@ -118,7 +193,10 @@ export function duplicatePageInList(pages, pageId) {
   const newPage = createPage({
     name: `${source.name} (Copy)`,
     order: index + 1,
+    format: getPageFormat(source),
     orientation: source.orientation,
+    logicalWidth: source.logicalWidth ?? null,
+    logicalHeight: source.logicalHeight ?? null,
     backgroundColor: source.backgroundColor,
     paperPattern: source.paperPattern,
     canvasData: cloneCanvasData(source.canvasData),

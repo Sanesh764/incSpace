@@ -3,6 +3,7 @@ import {
   LIGHT_CANVAS_PRESETS,
   PAPER_PATTERNS,
 } from '../../utils/canvasTheme.js'
+import { isPagedNotebookMode } from '../../utils/pageManager.js'
 import { ColorControl } from './ColorControl.jsx'
 
 const ORIENTATIONS = [
@@ -15,6 +16,9 @@ const ORIENTATIONS = [
  */
 export function CanvasProperties({
   mode,
+  pageFormat = 'a4',
+  logicalWidth = null,
+  logicalHeight = null,
   bgColor,
   onBgColorChange,
   paperStyle,
@@ -22,10 +26,12 @@ export function CanvasProperties({
   orientation,
   onOrientationChange,
 }) {
+  const isPagedNotebook = isPagedNotebookMode(mode)
+
   return (
     <section className="space-y-4">
       <h3 className="text-xs font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
-        {mode === 'notebook' ? 'Page Settings' : 'Canvas Settings'}
+        {isPagedNotebook ? 'Page Settings' : 'Canvas Settings'}
       </h3>
 
       {/* Light & Dark Background Presets */}
@@ -115,7 +121,7 @@ export function CanvasProperties({
       {/* Paper / background style */}
       <div>
         <span className="mb-2 block text-xs font-medium text-[var(--color-text-secondary)]">
-          {mode === 'notebook' ? 'Paper Pattern' : 'Canvas Pattern'}
+          {isPagedNotebook ? 'Paper Pattern' : 'Canvas Pattern'}
         </span>
         <div className="grid grid-cols-2 gap-1.5">
           {PAPER_PATTERNS.map((style) => {
@@ -140,8 +146,19 @@ export function CanvasProperties({
         </div>
       </div>
 
-      {/* Orientation (Notebook mode only) */}
-      {mode === 'notebook' && (
+      {/* Orientation (A4 Notebook only) or Format badge (Full Screen) */}
+      {isPagedNotebook && pageFormat === 'fullscreen' && (
+        <div className="rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-secondary)] px-2.5 py-2 text-xs">
+          <span className="block font-medium text-[var(--color-text-secondary)]">
+            Page Format
+          </span>
+          <span className="mt-0.5 block text-[11px] text-[var(--color-text-muted)]">
+            Full Screen · {logicalWidth || 1280} × {logicalHeight || 720}
+          </span>
+        </div>
+      )}
+
+      {isPagedNotebook && pageFormat !== 'fullscreen' && (
         <div>
           <span className="mb-2 block text-xs font-medium text-[var(--color-text-secondary)]">
             A4 Orientation

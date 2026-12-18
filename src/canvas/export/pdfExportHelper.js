@@ -25,6 +25,38 @@ export function getLogicalPageDimensions(orientation) {
 }
 
 /**
+ * Returns logical pixel dimensions for any Notebook page (A4 or Full Screen).
+ */
+export function getPageLogicalDimensionsFromPage(page) {
+  if (page?.format === 'fullscreen') {
+    const w = Number(page.logicalWidth)
+    const h = Number(page.logicalHeight)
+    return {
+      width: Number.isFinite(w) && w > 0 ? Math.round(w) : 1280,
+      height: Number.isFinite(h) && h > 0 ? Math.round(h) : 720,
+    }
+  }
+  return getLogicalPageDimensions(page?.orientation)
+}
+
+/**
+ * Returns PDF page dimensions in points, preserving aspect ratio for Full Screen pages
+ * and exact A4 points for A4 pages.
+ */
+export function getPdfDimensionsForPage(page) {
+  if (page?.format === 'fullscreen') {
+    const w = Number(page.logicalWidth ?? page.width) || 1280
+    const h = Number(page.logicalHeight ?? page.height) || 720
+    const scale = 841.89 / Math.max(w, h)
+    return {
+      width: Number((w * scale).toFixed(2)),
+      height: Number((h * scale).toFixed(2)),
+    }
+  }
+  return getA4PdfDimensions(page?.orientation)
+}
+
+/**
  * Sanitizes a board title into a safe downloadable .pdf filename.
  */
 export function sanitizePdfFilename(boardName) {
@@ -82,7 +114,7 @@ export async function buildPdfDocumentFromRenderedPages(renderedPages) {
       )
     }
 
-    const { width, height } = getA4PdfDimensions(item.orientation)
+    const { width, height } = getPdfDimensionsForPage(item)
     const pdfPage = pdfDoc.addPage([width, height])
     const embeddedImage = await pdfDoc.embedPng(item.pngBytes)
 

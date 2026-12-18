@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  PAGE_FORMATS,
   addPageToList,
+  computeFullScreenLogicalSize,
   createPage,
   deletePageFromList,
   duplicatePageInList,
+  getPageFormat,
   movePageInList,
   renamePageInList,
   updatePageInList,
@@ -15,7 +18,7 @@ test('createPage produces unique IDs and serializable defaults', () => {
   const p2 = createPage({ name: 'Page 2', order: 1 })
   assert.notEqual(p1.id, p2.id)
   assert.equal(p1.orientation, 'portrait')
-  assert.equal(p1.backgroundColor, '#ffffff')
+  assert.equal(p1.backgroundColor, '#151515')
   assert.equal(p1.paperPattern, 'lined')
   assert.equal(p1.canvasData, null)
 })
@@ -115,4 +118,31 @@ test('updatePageInList updates only the targeted page', () => {
   const updated = updatePageInList(pages, 'p2', { paperPattern: 'dotted' })
   assert.equal(updated[0].paperPattern, 'lined')
   assert.equal(updated[1].paperPattern, 'dotted')
+})
+
+test('Full Screen page creation, legacy A4 fallback, and duplication preserve format and logical dimensions', () => {
+  assert.equal(getPageFormat({ id: 'legacy-1' }), PAGE_FORMATS.A4)
+  assert.equal(
+    getPageFormat({ id: 'fs-1', format: PAGE_FORMATS.FULLSCREEN }),
+    PAGE_FORMATS.FULLSCREEN,
+  )
+
+  const size = computeFullScreenLogicalSize(1000, 625)
+  assert.deepEqual(size, { width: 1280, height: 800 })
+
+  const p1 = createPage({ id: 'p1', name: 'Page 1' })
+  const { pages, newPage } = addPageToList([p1], {
+    format: PAGE_FORMATS.FULLSCREEN,
+    logicalWidth: size.width,
+    logicalHeight: size.height,
+  })
+  assert.equal(pages.length, 2)
+  assert.equal(newPage.format, PAGE_FORMATS.FULLSCREEN)
+  assert.equal(newPage.logicalWidth, 1280)
+  assert.equal(newPage.logicalHeight, 800)
+
+  const dup = duplicatePageInList(pages, newPage.id)
+  assert.equal(dup.newPage.format, PAGE_FORMATS.FULLSCREEN)
+  assert.equal(dup.newPage.logicalWidth, 1280)
+  assert.equal(dup.newPage.logicalHeight, 800)
 })

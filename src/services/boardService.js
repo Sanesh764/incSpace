@@ -2,7 +2,14 @@ import { db as defaultDb } from '../database/db.js'
 import { createBoardRepository } from '../database/boardRepository.js'
 import { createCanvasRepository } from '../database/canvasRepository.js'
 import { createPageRepository } from '../database/pageRepository.js'
-import { createPage, createPageId } from '../utils/pageManager.js'
+import {
+  BOARD_MODES,
+  PAGE_FORMATS,
+  createPage,
+  createPageId,
+  getPageFormat,
+  isPagedNotebookMode,
+} from '../utils/pageManager.js'
 
 let boardCounter = 0
 
@@ -38,22 +45,36 @@ export function createBoardService(database = defaultDb) {
       return boards.getBoardById(boardId)
     },
 
-    async createBoard({ mode, name } = {}) {
-      const normalizedMode = mode === 'notebook' ? 'notebook' : 'canvas'
+    async createBoard({ mode, name, logicalWidth, logicalHeight } = {}) {
+      const normalizedMode =
+        mode === BOARD_MODES.NOTEBOOK
+          ? BOARD_MODES.NOTEBOOK
+          : mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+            ? BOARD_MODES.FULLSCREEN_NOTEBOOK
+            : BOARD_MODES.CANVAS
       const now = Date.now()
       const boardId = createBoardId()
       const defaultName =
-        normalizedMode === 'notebook' ? 'Untitled Notebook' : 'Untitled Canvas'
+        normalizedMode === BOARD_MODES.NOTEBOOK
+          ? 'Untitled Notebook'
+          : normalizedMode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+            ? 'Untitled Full Screen Pages'
+            : 'Untitled Canvas'
       const trimmedName =
         typeof name === 'string' && name.trim() ? name.trim() : defaultName
 
-      if (normalizedMode === 'notebook') {
+      if (isPagedNotebookMode(normalizedMode)) {
+        const isFullScreenBoard =
+          normalizedMode === BOARD_MODES.FULLSCREEN_NOTEBOOK
         const initialPage = {
           ...createPage({
             name: 'Page 1',
             order: 0,
+            format: isFullScreenBoard ? PAGE_FORMATS.FULLSCREEN : PAGE_FORMATS.A4,
             orientation: 'portrait',
-            backgroundColor: '#FFFFFF',
+            logicalWidth: isFullScreenBoard ? logicalWidth : null,
+            logicalHeight: isFullScreenBoard ? logicalHeight : null,
+            backgroundColor: '#151515',
             paperPattern: 'lined',
             canvasData: null,
           }),
@@ -64,7 +85,7 @@ export function createBoardService(database = defaultDb) {
         const board = {
           id: boardId,
           name: trimmedName,
-          mode: 'notebook',
+          mode: normalizedMode,
           createdAt: now,
           updatedAt: now,
           isFavorite: false,
@@ -123,11 +144,19 @@ export function createBoardService(database = defaultDb) {
         return null
       }
 
-      if (board.mode === 'notebook') {
+      if (isPagedNotebookMode(board.mode)) {
+        const isFullScreenBoard =
+          board.mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
         let boardPages = await pages.getPagesByBoard(boardId)
         if (boardPages.length === 0) {
           const fallbackPage = {
-            ...createPage({ name: 'Page 1', order: 0 }),
+            ...createPage({
+              name: 'Page 1',
+              order: 0,
+              format: isFullScreenBoard
+                ? PAGE_FORMATS.FULLSCREEN
+                : PAGE_FORMATS.A4,
+            }),
             boardId,
             updatedAt: Date.now(),
           }
@@ -136,8 +165,11 @@ export function createBoardService(database = defaultDb) {
         } else {
           boardPages = boardPages.map((p, index) => ({
             ...p,
+            format: isFullScreenBoard
+              ? PAGE_FORMATS.FULLSCREEN
+              : getPageFormat(p),
             orientation: p.orientation ?? 'portrait',
-            backgroundColor: p.backgroundColor ?? '#FFFFFF',
+            backgroundColor: p.backgroundColor ?? '#151515',
             paperPattern: p.paperPattern ?? 'lined',
             order: typeof p.order === 'number' ? p.order : index,
             canvasData: p.canvasData ?? null,
@@ -221,7 +253,7 @@ export function createBoardService(database = defaultDb) {
       const newBoardId = createBoardId()
       const newName = `${source.board.name} (Copy)`
 
-      if (source.board.mode === 'notebook') {
+      if (isPagedNotebookMode(source.board.mode)) {
         let newCurrentPageId = null
         const clonedPages = source.pages.map((p, index) => {
           const newPageId = createPageId()
@@ -242,7 +274,7 @@ export function createBoardService(database = defaultDb) {
         const newBoard = {
           id: newBoardId,
           name: newName,
-          mode: 'notebook',
+          mode: source.board.mode,
           createdAt: now,
           updatedAt: now,
           isFavorite: false,
@@ -328,7 +360,7 @@ export function createBoardService(database = defaultDb) {
       }
       const now = Date.now()
 
-      if (snapshot.mode === 'notebook') {
+      if (isPagedNotebookMode(snapshot.mode)) {
         const pageRecords = (snapshot.pages ?? []).map((p) => ({
           ...p,
           boardId: snapshot.boardId,

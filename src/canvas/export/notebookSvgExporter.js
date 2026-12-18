@@ -5,7 +5,7 @@ import {
   buildNotebookSvgFilename,
   composeNotebookSvg,
   findUnsupportedSvgObjects,
-  getA4SvgDimensions,
+  getPageSvgDimensions,
 } from './svgExportHelper.js'
 
 function collectEraserClipWidths(objects) {
@@ -45,7 +45,7 @@ export async function exportNotebookPageAsSvg({
 
   onProgress?.({ current: 1, total: 1 })
 
-  const { logicalWidth, logicalHeight } = getA4SvgDimensions(page.orientation)
+  const { logicalWidth, logicalHeight } = getPageSvgDimensions(page)
   const canvasData = liveCanvasSnapshot ?? page.canvasData ?? null
 
   const fabricEl = document.createElement('canvas')

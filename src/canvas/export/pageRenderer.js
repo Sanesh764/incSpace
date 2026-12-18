@@ -1,7 +1,7 @@
 import '@erase2d/fabric'
 import { StaticCanvas } from 'fabric'
 import { getCanvasPatternColors } from '../../utils/canvasTheme.js'
-import { getLogicalPageDimensions } from './pdfExportHelper.js'
+import { getPageLogicalDimensionsFromPage } from './pdfExportHelper.js'
 
 export const DEFAULT_EXPORT_SCALE = 2
 export const MAX_EXPORT_DIMENSION_PX = 4096
@@ -11,11 +11,15 @@ export const MAX_EXPORT_DIMENSION_PX = 4096
  * capping scale so neither dimension exceeds MAX_EXPORT_DIMENSION_PX.
  */
 export function computeSafeExportDimensions(
-  orientation,
+  orientationOrPage,
   requestedScale = DEFAULT_EXPORT_SCALE,
 ) {
+  const pageInput =
+    typeof orientationOrPage === 'object' && orientationOrPage !== null
+      ? orientationOrPage
+      : { orientation: orientationOrPage }
   const { width: logicalWidth, height: logicalHeight } =
-    getLogicalPageDimensions(orientation)
+    getPageLogicalDimensionsFromPage(pageInput)
   const numericScale = Number(requestedScale)
   const baseScale =
     Number.isFinite(numericScale) && numericScale > 0
@@ -117,7 +121,7 @@ export async function renderPageToPng(page, requestedScale = DEFAULT_EXPORT_SCAL
     scale,
     outputWidth,
     outputHeight,
-  } = computeSafeExportDimensions(page.orientation, requestedScale)
+  } = computeSafeExportDimensions(page, requestedScale)
 
   const fabricEl = document.createElement('canvas')
   const exportEl = document.createElement('canvas')
@@ -158,7 +162,10 @@ export async function renderPageToPng(page, requestedScale = DEFAULT_EXPORT_SCAL
     const pngBytes = await canvasToPngBytes(exportEl)
     return {
       name: page.name,
+      format: page.format ?? 'a4',
       orientation: page.orientation,
+      logicalWidth,
+      logicalHeight,
       width: outputWidth,
       height: outputHeight,
       pngBytes,

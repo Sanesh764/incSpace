@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { formatStorageError } from '../../database/db.js'
 import { boardService } from '../../services/boardService.js'
+import {
+  BOARD_MODES,
+  computeFullScreenLogicalSize,
+} from '../../utils/pageManager.js'
 import { CreateBoardSection } from './CreateBoardSection.jsx'
 import { DashboardHeader } from './DashboardHeader.jsx'
 import { DeleteBoardDialog } from './DeleteBoardDialog.jsx'
@@ -66,7 +70,21 @@ export function Dashboard({ theme, onThemeChange, onOpenBoardData }) {
   async function handleCreateBoard(mode) {
     try {
       setStorageError(null)
-      const created = await boardService.createBoard({ mode })
+      let logicalSize = null
+      if (
+        mode === BOARD_MODES.FULLSCREEN_NOTEBOOK &&
+        typeof window !== 'undefined'
+      ) {
+        logicalSize = computeFullScreenLogicalSize(
+          Math.max(640, window.innerWidth - 344),
+          Math.max(400, window.innerHeight - 104),
+        )
+      }
+      const created = await boardService.createBoard({
+        mode,
+        logicalWidth: logicalSize?.width,
+        logicalHeight: logicalSize?.height,
+      })
       onOpenBoardData(created)
     } catch (error) {
       setStorageError(formatStorageError(error))

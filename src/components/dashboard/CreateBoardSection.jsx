@@ -1,4 +1,5 @@
-import { BookOpen, Layers } from 'lucide-react'
+import { BookOpen, Layers, Maximize2 } from 'lucide-react'
+import { BOARD_MODES } from '../../utils/pageManager.js'
 import { BoardTypeCard } from './BoardTypeCard.jsx'
 
 function NotebookIllustration() {
@@ -48,8 +49,30 @@ function CanvasIllustration() {
   )
 }
 
+function FullScreenIllustration() {
+  return (
+    <div
+      className="relative flex h-28 flex-col justify-between overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-secondary)] p-2.5"
+      aria-hidden="true"
+    >
+      <div className="flex flex-1 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-accent-primary)]/35 bg-[var(--color-surface-primary)] p-2">
+        <div className="w-full space-y-1.5">
+          <div className="h-1.5 w-14 rounded-full bg-[var(--color-accent-primary)]/45" />
+          <div className="h-px w-full bg-[var(--color-border-default)]" />
+          <div className="h-px w-5/6 bg-[var(--color-border-default)]" />
+        </div>
+      </div>
+      <div className="mt-1.5 flex items-center gap-1">
+        <span className="h-2.5 w-7 rounded-[2px] bg-[var(--color-accent-soft)] ring-1 ring-[var(--color-accent-primary)]/50" />
+        <span className="h-2.5 w-7 rounded-[2px] bg-[var(--color-surface-primary)]" />
+        <span className="h-2.5 w-2.5 rounded-[2px] bg-[var(--color-accent-primary)]/40" />
+      </div>
+    </div>
+  )
+}
+
 /**
- * Create New Board section displaying Notebook and Infinite Canvas mode cards.
+ * Create New Board section displaying Notebook, Full Screen Pages, and Infinite Canvas cards.
  */
 export function CreateBoardSection({ onOpenBoard }) {
   return (
@@ -63,23 +86,32 @@ export function CreateBoardSection({ onOpenBoard }) {
         </h2>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:gap-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
         <BoardTypeCard
           title="Notebook"
           badge="Multi-page A4"
-          description="Create handwritten notes using multiple A4 pages."
+          description="Create handwritten notes using multiple printable A4 pages."
           icon={BookOpen}
           illustration={<NotebookIllustration />}
-          onSelect={() => onOpenBoard('notebook')}
+          onSelect={() => onOpenBoard(BOARD_MODES.NOTEBOOK)}
+        />
+
+        <BoardTypeCard
+          title="Full Screen Pages"
+          badge="Full Workspace"
+          description="Write across multiple full-screen digital pages without margins."
+          icon={Maximize2}
+          illustration={<FullScreenIllustration />}
+          onSelect={() => onOpenBoard(BOARD_MODES.FULLSCREEN_NOTEBOOK)}
         />
 
         <BoardTypeCard
           title="Infinite Canvas"
           badge="Freeform Space"
-          description="Draw freely and create large diagrams."
+          description="Draw freely and create large unbounded diagrams."
           icon={Layers}
           illustration={<CanvasIllustration />}
-          onSelect={() => onOpenBoard('canvas')}
+          onSelect={() => onOpenBoard(BOARD_MODES.CANVAS)}
         />
       </div>
     </section>

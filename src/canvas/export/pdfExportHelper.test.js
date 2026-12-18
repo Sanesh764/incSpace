@@ -7,6 +7,7 @@ import {
   buildPdfDocumentFromRenderedPages,
   collectLatestNotebookPages,
   getA4PdfDimensions,
+  getPdfDimensionsForPage,
   sanitizePdfFilename,
 } from './pdfExportHelper.js'
 
@@ -78,4 +79,24 @@ test('buildPdfDocumentFromRenderedPages throws on empty notebook', async () => {
     () => buildPdfDocumentFromRenderedPages([]),
     /no pages/i,
   )
+})
+
+test('getPdfDimensionsForPage preserves aspect ratio for Full Screen pages alongside A4 pages', async () => {
+  const fsDims = getPdfDimensionsForPage({
+    format: 'fullscreen',
+    logicalWidth: 1280,
+    logicalHeight: 720,
+  })
+  assert.equal(fsDims.width, 841.89)
+  assert.ok(Math.abs(fsDims.width / fsDims.height - 1280 / 720) < 0.01)
+
+  const pdfBytes = await buildPdfDocumentFromRenderedPages([
+    { name: 'A4 Page', format: 'a4', orientation: 'portrait', pngBytes: SAMPLE_PNG_BYTES },
+    { name: 'FS Page', format: 'fullscreen', logicalWidth: 1280, logicalHeight: 720, pngBytes: SAMPLE_PNG_BYTES },
+  ])
+  const doc = await PDFDocument.load(pdfBytes)
+  assert.equal(doc.getPageCount(), 2)
+  assert.equal(Math.round(doc.getPage(0).getSize().width), 595)
+  assert.equal(Math.round(doc.getPage(1).getSize().width), 842)
+  assert.equal(Math.round(doc.getPage(1).getSize().height), 474)
 })

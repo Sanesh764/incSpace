@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
   Undo2,
 } from 'lucide-react'
+import { BOARD_MODES, isPagedNotebookMode } from '../../utils/pageManager.js'
 import { InkSpaceIcon } from '../common/BrandMark.jsx'
 import { ThemeToggle } from '../common/ThemeToggle.jsx'
 
@@ -110,8 +111,13 @@ export function EditorHeader({
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false)
   const exportMenuRef = useRef(null)
 
-  const modeLabel = mode === 'notebook' ? 'Notebook' : 'Infinite Canvas'
-  const isNotebook = mode === 'notebook'
+  const modeLabel =
+    mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+      ? 'Full Screen Pages'
+      : mode === BOARD_MODES.NOTEBOOK
+        ? 'Notebook'
+        : 'Infinite Canvas'
+  const isNotebook = isPagedNotebookMode(mode)
   const isExporting = exportState?.status === 'exporting'
 
   useEffect(() => {

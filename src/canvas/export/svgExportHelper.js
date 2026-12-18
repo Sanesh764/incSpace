@@ -63,6 +63,26 @@ export function getA4SvgDimensions(orientation) {
 }
 
 /**
+ * Returns SVG dimensions and viewBox for either an A4 or Full Screen Notebook page.
+ */
+export function getPageSvgDimensions(page) {
+  if (page?.format === 'fullscreen') {
+    const w = Number(page.logicalWidth)
+    const h = Number(page.logicalHeight)
+    const logicalWidth = Number.isFinite(w) && w > 0 ? Math.round(w) : 1280
+    const logicalHeight = Number.isFinite(h) && h > 0 ? Math.round(h) : 720
+    return {
+      width: `${logicalWidth}px`,
+      height: `${logicalHeight}px`,
+      viewBox: `0 0 ${logicalWidth} ${logicalHeight}`,
+      logicalWidth,
+      logicalHeight,
+    }
+  }
+  return getA4SvgDimensions(page?.orientation)
+}
+
+/**
  * Identifies any Fabric objects whose types are not in the supported SVG vector set.
  */
 export function findUnsupportedSvgObjects(objects) {
@@ -166,7 +186,7 @@ export function composeNotebookSvg({
   }
 
   const { width, height, viewBox, logicalWidth, logicalHeight } =
-    getA4SvgDimensions(page?.orientation)
+    getPageSvgDimensions(page)
   const { patternDef, backgroundMarkup } = buildSvgBackgroundAndPattern(
     page,
     logicalWidth,

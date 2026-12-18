@@ -1,3 +1,4 @@
+import { isPagedNotebookMode } from '../../utils/pageManager.js'
 import { InfiniteWorkspace } from './InfiniteWorkspace.jsx'
 import { NotebookWorkspace } from './NotebookWorkspace.jsx'
 
@@ -7,6 +8,9 @@ import { NotebookWorkspace } from './NotebookWorkspace.jsx'
 export function EditorCanvas({
   mode,
   pageName,
+  pageFormat,
+  logicalWidth,
+  logicalHeight,
   paperStyle,
   paperOrientation,
   canvasBgColor,
@@ -21,11 +25,15 @@ export function EditorCanvas({
   clipboard,
   onActivateSelectTool,
   onClipboardNotice,
+  onWorkspaceResize,
 }) {
-  if (mode === 'notebook') {
+  if (isPagedNotebookMode(mode)) {
     return (
       <NotebookWorkspace
         pageName={pageName}
+        pageFormat={pageFormat}
+        logicalWidth={logicalWidth}
+        logicalHeight={logicalHeight}
         paperStyle={paperStyle}
         orientation={paperOrientation}
         bgColor={canvasBgColor}
@@ -38,6 +46,7 @@ export function EditorCanvas({
         clipboard={clipboard}
         onActivateSelectTool={onActivateSelectTool}
         onClipboardNotice={onClipboardNotice}
+        onWorkspaceResize={onWorkspaceResize}
       />
     )
   }

@@ -76,8 +76,11 @@ export function createInternalClipboard(onClipboardChange) {
     }
 
     const zoom = typeof canvas.getZoom === 'function' ? canvas.getZoom() : 1
-    const canvasWidth = typeof canvas.getWidth === 'function' ? canvas.getWidth() : 640
-    const canvasHeight = typeof canvas.getHeight === 'function' ? canvas.getHeight() : 905
+    const rawW = typeof canvas.getWidth === 'function' ? canvas.getWidth() : 640
+    const rawH = typeof canvas.getHeight === 'function' ? canvas.getHeight() : 905
+    const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+    const canvasWidth = mode === 'notebook' ? Math.round(rawW / safeZoom) : rawW
+    const canvasHeight = mode === 'notebook' ? Math.round(rawH / safeZoom) : rawH
 
     const added = []
     for (const obj of enlivened) {

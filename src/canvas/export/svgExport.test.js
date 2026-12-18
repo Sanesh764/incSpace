@@ -7,6 +7,7 @@ import {
   convertEraseClipPathsToMasks,
   findUnsupportedSvgObjects,
   getA4SvgDimensions,
+  getPageSvgDimensions,
 } from './svgExportHelper.js'
 
 function setupFabricDomShim() {
@@ -348,4 +349,29 @@ test('real StaticCanvas.toSVG preserves pasted-text, vector shapes, and Erase2D 
   assert.ok(decodedText.includes('∑→✓'))
 
   await canvas.dispose()
+})
+
+test('getPageSvgDimensions and composeNotebookSvg preserve Full Screen dimensions and viewBox', () => {
+  const fsPage = {
+    format: 'fullscreen',
+    logicalWidth: 1280,
+    logicalHeight: 800,
+    backgroundColor: '#151515',
+    paperPattern: 'dotted',
+  }
+  assert.deepEqual(getPageSvgDimensions(fsPage), {
+    width: '1280px',
+    height: '800px',
+    viewBox: '0 0 1280 800',
+    logicalWidth: 1280,
+    logicalHeight: 800,
+  })
+
+  const mockSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800"><defs></defs><rect x="10" y="10" width="100" height="50" /></svg>'
+  const composed = composeNotebookSvg({ rawFabricSvg: mockSvg, page: fsPage })
+  const parsed = parseSvgXml(composed)
+  assert.equal(parsed.attrs.width, '1280px')
+  assert.equal(parsed.attrs.height, '800px')
+  assert.equal(parsed.attrs.viewBox, '0 0 1280 800')
 })

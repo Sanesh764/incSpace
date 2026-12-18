@@ -19,10 +19,15 @@ import {
 } from '../../services/saveService.js'
 import { getAdaptiveToolDefaults } from '../../utils/canvasTheme.js'
 import {
+  BOARD_MODES,
+  PAGE_FORMATS,
   addPageToList,
+  computeFullScreenLogicalSize,
   createPage,
   deletePageFromList,
   duplicatePageInList,
+  getPageFormat,
+  isPagedNotebookMode,
   movePageInList,
   renamePageInList,
   updatePageInList,
@@ -60,9 +65,10 @@ function createInitialToolSettings(bgColor) {
 export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   const { board } = initialBoardData
   const mode = board.mode
+  const isPagedNotebook = isPagedNotebookMode(mode)
   const initialBg =
-    mode === 'notebook'
-      ? (initialBoardData.pages?.[0]?.backgroundColor ?? '#FFFFFF')
+    isPagedNotebook
+      ? (initialBoardData.pages?.[0]?.backgroundColor ?? '#151515')
       : (initialBoardData.canvasState?.backgroundColor ?? '#151515')
   const initialAdaptive = getAdaptiveToolDefaults(initialBg)
 
@@ -150,6 +156,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
 
   const canvasApiRef = useRef(null)
   const imageInputRef = useRef(null)
+  const workspaceSizeRef = useRef({ width: 0, height: 0 })
   const saveControllerRef = useRef(null)
   const hasInitializedCanvasOnceRef = useRef(false)
 
@@ -157,11 +164,15 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     pages.find((page) => page.id === activePageId) ?? pages[0]
 
   const canvasBgColor =
-    mode === 'notebook' ? activePage.backgroundColor : infiniteBgColor
+    isPagedNotebook ? activePage.backgroundColor : infiniteBgColor
   const paperStyle =
-    mode === 'notebook' ? activePage.paperPattern : infinitePattern
+    isPagedNotebook ? activePage.paperPattern : infinitePattern
   const paperOrientation =
-    mode === 'notebook' ? activePage.orientation : 'portrait'
+    isPagedNotebook ? activePage.orientation : 'portrait'
+  const activePageFormat =
+    mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+      ? PAGE_FORMATS.FULLSCREEN
+      : getPageFormat(activePage)
 
   useEffect(() => {
     if (!clipboardNotice) {
@@ -181,7 +192,11 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       mode,
       title:
         title.trim() ||
-        (mode === 'notebook' ? 'Untitled Notebook' : 'Untitled Canvas'),
+        (mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+          ? 'Untitled Full Screen Pages'
+          : isPagedNotebook
+            ? 'Untitled Notebook'
+            : 'Untitled Canvas'),
       pages,
       activePageId: activePage?.id,
       infiniteBgColor,
@@ -193,13 +208,13 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       const s = latestStateRef.current
       const canvasData = canvasApiRef.current?.getSnapshot() ?? null
 
-      if (s.mode === 'notebook') {
+      if (isPagedNotebookMode(s.mode)) {
         const updatedPages = updatePageInList(s.pages, s.activePageId, {
           canvasData,
         })
         return {
           boardId: s.boardId,
-          mode: 'notebook',
+          mode: s.mode,
           title: s.title,
           currentPageId: s.activePageId,
           pages: updatedPages,
@@ -382,7 +397,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   function handleCanvasBgColorChange(nextColor) {
-    if (mode === 'notebook') {
+    if (isPagedNotebook) {
       setPages((prev) =>
         updatePageInList(prev, activePage.id, { backgroundColor: nextColor }),
       )
@@ -394,7 +409,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   function handlePaperStyleChange(nextStyle) {
-    if (mode === 'notebook') {
+    if (isPagedNotebook) {
       setPages((prev) =>
         updatePageInList(prev, activePage.id, { paperPattern: nextStyle }),
       )
@@ -405,7 +420,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   function handleOrientationChange(nextOrientation) {
-    if (mode === 'notebook') {
+    if (isPagedNotebook) {
       setPages((prev) =>
         updatePageInList(prev, activePage.id, { orientation: nextOrientation }),
       )
@@ -426,7 +441,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       return
     }
 
-    if (mode === 'notebook') {
+    if (isPagedNotebook) {
       const currentPage =
         (latestStateRef.current?.pages ?? pages).find(
           (p) => p.id === (latestStateRef.current?.activePageId ?? activePageId),
@@ -466,7 +481,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   async function handleExportPdf() {
-    if (mode !== 'notebook' || exportState.status === 'exporting') {
+    if (!isPagedNotebook || exportState.status === 'exporting') {
       return
     }
 
@@ -513,7 +528,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   async function handleExportPng() {
-    if (mode !== 'notebook' || exportState.status === 'exporting') {
+    if (!isPagedNotebook || exportState.status === 'exporting') {
       return
     }
 
@@ -552,7 +567,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   async function handleExportSvg() {
-    if (mode !== 'notebook' || exportState.status === 'exporting') {
+    if (!isPagedNotebook || exportState.status === 'exporting') {
       return
     }
 
@@ -597,7 +612,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
 
   async function handleSelectPage(targetPageId) {
     if (
-      mode !== 'notebook' ||
+      !isPagedNotebook ||
       isSwitchingPage ||
       !targetPageId ||
       targetPageId === activePage.id
@@ -623,15 +638,29 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     }
   }
 
-  async function handleAddPage() {
-    if (mode !== 'notebook' || isSwitchingPage) {
+  async function handleAddPage(format = PAGE_FORMATS.A4) {
+    if (!isPagedNotebook || isSwitchingPage) {
       return
     }
 
     setIsSwitchingPage(true)
     try {
       const savedPages = captureCurrentPageSnapshot(pages)
-      const { pages: nextPages, newPage } = addPageToList(savedPages)
+      const isFullScreen =
+        mode === BOARD_MODES.FULLSCREEN_NOTEBOOK ||
+        format === PAGE_FORMATS.FULLSCREEN
+      const fullScreenSize = isFullScreen
+        ? computeFullScreenLogicalSize(
+            workspaceSizeRef.current.width,
+            workspaceSizeRef.current.height,
+          )
+        : null
+
+      const { pages: nextPages, newPage } = addPageToList(savedPages, {
+        format: isFullScreen ? PAGE_FORMATS.FULLSCREEN : PAGE_FORMATS.A4,
+        logicalWidth: fullScreenSize?.width ?? null,
+        logicalHeight: fullScreenSize?.height ?? null,
+      })
       setPages(nextPages)
       setActivePageId(newPage.id)
       syncAdaptiveToolDefaults(newPage.backgroundColor)
@@ -643,7 +672,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   async function handleDuplicatePage() {
-    if (mode !== 'notebook' || isSwitchingPage) {
+    if (!isPagedNotebook || isSwitchingPage) {
       return
     }
 
@@ -668,7 +697,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
 
   async function handleConfirmDeletePage() {
     if (
-      mode !== 'notebook' ||
+      !isPagedNotebook ||
       isSwitchingPage ||
       !pendingDeletePageId ||
       pages.length <= 1
@@ -768,6 +797,9 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
           <EditorCanvas
             mode={mode}
             pageName={activePage?.name}
+            pageFormat={activePageFormat}
+            logicalWidth={activePage?.logicalWidth}
+            logicalHeight={activePage?.logicalHeight}
             paperStyle={paperStyle}
             paperOrientation={paperOrientation}
             canvasBgColor={canvasBgColor}
@@ -782,6 +814,9 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
             clipboard={clipboard}
             onActivateSelectTool={() => setActiveTool('select')}
             onClipboardNotice={setClipboardNotice}
+            onWorkspaceResize={(size) => {
+              workspaceSizeRef.current = size
+            }}
           />
         }
         properties={
@@ -834,6 +869,9 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
             onPaperStyleChange={handlePaperStyleChange}
             paperOrientation={paperOrientation}
             onPaperOrientationChange={handleOrientationChange}
+            pageFormat={activePageFormat}
+            logicalWidth={activePage?.logicalWidth}
+            logicalHeight={activePage?.logicalHeight}
           />
         }
         statusBar={

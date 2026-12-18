@@ -1,5 +1,14 @@
 import { useState } from 'react'
-import { BookOpen, Copy, Layers, Pencil, Star, Trash2 } from 'lucide-react'
+import {
+  BookOpen,
+  Copy,
+  Layers,
+  Maximize2,
+  Pencil,
+  Star,
+  Trash2,
+} from 'lucide-react'
+import { BOARD_MODES } from '../../utils/pageManager.js'
 
 function formatModifiedDate(timestamp) {
   if (!timestamp) {
@@ -31,8 +40,18 @@ export function BoardCard({
   const [isRenaming, setIsRenaming] = useState(false)
   const [draftName, setDraftName] = useState(board.name)
 
-  const isNotebook = board.mode === 'notebook'
-  const ModeIcon = isNotebook ? BookOpen : Layers
+  const isFullScreenNotebook = board.mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+  const isNotebook = board.mode === BOARD_MODES.NOTEBOOK
+  const ModeIcon = isFullScreenNotebook
+    ? Maximize2
+    : isNotebook
+      ? BookOpen
+      : Layers
+  const modeLabel = isFullScreenNotebook
+    ? 'Full Screen Pages'
+    : isNotebook
+      ? 'Notebook'
+      : 'Infinite Canvas'
 
   function startRename(e) {
     e.stopPropagation()
@@ -73,7 +92,7 @@ export function BoardCard({
           </span>
           <div className="min-w-0 flex-1">
             <span className="block text-[11px] font-medium tracking-wide text-[var(--color-text-muted)] uppercase">
-              {isNotebook ? 'Notebook' : 'Infinite Canvas'}
+              {modeLabel}
             </span>
           </div>
         </button>

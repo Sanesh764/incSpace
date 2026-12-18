@@ -46,6 +46,9 @@ export function PropertiesPanel({
   onPaperStyleChange,
   paperOrientation,
   onPaperOrientationChange,
+  pageFormat,
+  logicalWidth,
+  logicalHeight,
 }) {
   if (!isOpen) {
     return null
@@ -132,6 +135,9 @@ export function PropertiesPanel({
 
           <CanvasProperties
             mode={mode}
+            pageFormat={pageFormat}
+            logicalWidth={logicalWidth}
+            logicalHeight={logicalHeight}
             bgColor={canvasBgColor}
             onBgColorChange={onCanvasBgColorChange}
             paperStyle={paperStyle}

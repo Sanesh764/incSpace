@@ -1,5 +1,6 @@
 import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { MAX_ZOOM, MIN_ZOOM, formatZoomPercent } from '../../canvas/engine/viewportHelper.js'
+import { BOARD_MODES, isPagedNotebookMode } from '../../utils/pageManager.js'
 import { PageNavigationBar } from '../pages/PageNavigationBar.jsx'
 import { DRAWING_TOOLS } from '../toolbar/drawingTools.js'
 
@@ -41,8 +42,9 @@ export function EditorStatusBar({
       </div>
 
       {/* Center: Mode-specific navigation controls */}
-      {mode === 'notebook' ? (
+      {isPagedNotebookMode(mode) ? (
         <PageNavigationBar
+          boardMode={mode}
           pages={pages}
           activePageId={activePageId}
           isSwitching={isSwitchingPage}
@@ -107,7 +109,13 @@ export function EditorStatusBar({
 
       {/* Right: Subtle mode label */}
       <span className="hidden shrink-0 text-[11px] text-[var(--color-text-muted)] lg:inline">
-        {mode === 'notebook' ? 'A4 Notebook' : 'Infinite Canvas'}
+        {mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+          ? 'Full Screen Pages'
+          : isPagedNotebookMode(mode)
+            ? pages?.find((p) => p.id === activePageId)?.format === 'fullscreen'
+              ? 'Full Screen Page'
+              : 'A4 Notebook'
+            : 'Infinite Canvas'}
       </span>
     </footer>
   )

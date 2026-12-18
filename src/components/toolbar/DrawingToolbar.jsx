@@ -19,7 +19,7 @@ export function DrawingToolbar({
         const prevGroup = index > 0 ? DRAWING_TOOLS[index - 1].group : tool.group
         const showDivider = index > 0 && tool.group !== prevGroup
         const isActive = activeTool === tool.id
-        const isDisabled = !tool.enabled || (tool.id === 'pan' && mode === 'notebook')
+        const isDisabled = !tool.enabled || (tool.id === 'pan' && mode !== 'canvas')
 
         return (
           <div

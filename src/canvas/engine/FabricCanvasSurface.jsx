@@ -77,6 +77,7 @@ export function FabricCanvasSurface({
   onActivateSelectTool = null,
   canvasBgColor = '#FFFFFF',
   onClipboardNotice = null,
+  logicalSize = null,
   className = '',
 }) {
   const containerRef = useRef(null)
@@ -93,6 +94,7 @@ export function FabricCanvasSurface({
   const onActivateSelectToolRef = useRef(onActivateSelectTool)
   const canvasBgColorRef = useRef(canvasBgColor)
   const onClipboardNoticeRef = useRef(onClipboardNotice)
+  const logicalSizeRef = useRef(logicalSize)
   const enableViewportNavRef = useRef(enableViewportNavigation)
   const isSpacePanningRef = useRef(false)
   const isRestoringRef = useRef(false)
@@ -116,6 +118,22 @@ export function FabricCanvasSurface({
   useEffect(() => {
     onClipboardNoticeRef.current = onClipboardNotice
   }, [onClipboardNotice])
+
+  useEffect(() => {
+    logicalSizeRef.current = logicalSize
+    const canvas = fabricRef.current
+    if (!canvas || enableViewportNavRef.current) {
+      return
+    }
+    if (logicalSize?.width > 0) {
+      const nextZoom = Math.max(0.1, canvas.getWidth() / logicalSize.width)
+      canvas.setZoom(nextZoom)
+      canvas.requestRenderAll()
+    } else if (canvas.getZoom() !== 1) {
+      canvas.setZoom(1)
+      canvas.requestRenderAll()
+    }
+  }, [logicalSize])
 
   useEffect(() => {
     enableViewportNavRef.current = enableViewportNavigation
@@ -338,6 +356,11 @@ export function FabricCanvasSurface({
           width: nextWidth,
           height: nextHeight,
         })
+        if (!enableViewportNavRef.current && logicalSizeRef.current?.width > 0) {
+          fabricRef.current.setZoom(
+            Math.max(0.1, nextWidth / logicalSizeRef.current.width),
+          )
+        }
         fabricRef.current.requestRenderAll()
       }
     })
@@ -407,8 +430,14 @@ export function FabricCanvasSurface({
                 naturalWidth,
                 naturalHeight,
                 mode,
-                canvasWidth: canvas.getWidth(),
-                canvasHeight: canvas.getHeight(),
+                canvasWidth:
+                  !enableViewportNavRef.current && logicalSizeRef.current?.width
+                    ? logicalSizeRef.current.width
+                    : canvas.getWidth(),
+                canvasHeight:
+                  !enableViewportNavRef.current && logicalSizeRef.current?.height
+                    ? logicalSizeRef.current.height
+                    : canvas.getHeight(),
                 zoom: canvas.getZoom(),
                 viewportTransform: canvas.viewportTransform,
                 pointerScenePoint: anchorPoint,
@@ -637,11 +666,9 @@ export function FabricCanvasSurface({
       if (enableViewportNavigation) {
         return { x: rawPoint.x, y: rawPoint.y }
       }
-      return clampPointToCanvas(
-        rawPoint,
-        canvas.getWidth(),
-        canvas.getHeight(),
-      )
+      const boundW = logicalSizeRef.current?.width ?? canvas.getWidth()
+      const boundH = logicalSizeRef.current?.height ?? canvas.getHeight()
+      return clampPointToCanvas(rawPoint, boundW, boundH)
     }
 
     const clearPreview = () => {
@@ -757,12 +784,14 @@ export function FabricCanvasSurface({
       }
 
       const rawPoint = canvas.getScenePoint(opt.e)
+      const boundW = logicalSizeRef.current?.width ?? canvas.getWidth()
+      const boundH = logicalSizeRef.current?.height ?? canvas.getHeight()
       const point = enableViewportNavigation
         ? { x: rawPoint.x, y: rawPoint.y }
         : clampPointToCanvas(
             rawPoint,
-            Math.max(1, canvas.getWidth() - 40),
-            Math.max(1, canvas.getHeight() - 40),
+            Math.max(1, boundW - 40),
+            Math.max(1, boundH - 40),
           )
 
       const obj =
@@ -986,8 +1015,14 @@ export function FabricCanvasSurface({
         const nextCount = prev.text === external.text ? prev.count + 1 : 1
         externalPasteStateRef.current = { text: external.text, count: nextCount }
 
-        const canvasWidth = canvas.getWidth()
-        const canvasHeight = canvas.getHeight()
+        const canvasWidth =
+          !enableViewportNavigation && logicalSizeRef.current?.width
+            ? logicalSizeRef.current.width
+            : canvas.getWidth()
+        const canvasHeight =
+          !enableViewportNavigation && logicalSizeRef.current?.height
+            ? logicalSizeRef.current.height
+            : canvas.getHeight()
         const width = enableViewportNavigation
           ? DEFAULT_PASTED_TEXT_WIDTH
           : Math.min(DEFAULT_PASTED_TEXT_WIDTH, Math.max(180, canvasWidth - 32))

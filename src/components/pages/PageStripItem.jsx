@@ -1,8 +1,9 @@
-import { useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Maximize2, Pencil } from 'lucide-react'
+import { PAGE_FORMATS, getPageFormat } from '../../utils/pageManager.js'
 
 /**
- * Single page item in the horizontal notebook page strip with inline rename.
+ * Single page tab in the horizontal notebook page strip with format badge and inline rename.
  */
 export function PageStripItem({
   page,
@@ -14,6 +15,17 @@ export function PageStripItem({
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const [draftName, setDraftName] = useState(page.name)
+  const itemRef = useRef(null)
+
+  useEffect(() => {
+    if (isActive && itemRef.current?.scrollIntoView) {
+      itemRef.current.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'nearest',
+        block: 'nearest',
+      })
+    }
+  }, [isActive])
 
   function startEditing(e) {
     e.stopPropagation()
@@ -43,12 +55,21 @@ export function PageStripItem({
     }
   }
 
-  const isLandscape = page.orientation === 'landscape'
+  const format = getPageFormat(page)
+  const isFullScreen = format === PAGE_FORMATS.FULLSCREEN
+  const isLandscape = !isFullScreen && page.orientation === 'landscape'
+  const formatLabel = isFullScreen
+    ? 'Full Screen'
+    : isLandscape
+      ? 'A4 Landscape'
+      : 'A4 Portrait'
 
   return (
     <div
+      ref={itemRef}
+      role="listitem"
       className={[
-        'group flex shrink-0 items-center gap-2 rounded-[var(--radius-sm)] border px-2 py-1 text-xs transition-colors',
+        'group flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border px-2 py-1 text-xs transition-colors',
         isActive
           ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]'
           : 'border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]',
@@ -60,18 +81,26 @@ export function PageStripItem({
         onClick={() => onSelect(page.id)}
         disabled={disabled}
         aria-current={isActive ? 'page' : undefined}
-        className="flex items-center gap-2 text-left focus:outline-none"
+        title={`${page.name} · ${formatLabel}`}
+        className="flex items-center gap-1.5 text-left focus:outline-none"
       >
-        {/* Clean paper-style thumbnail indicator */}
         <span
           className={[
-            'inline-flex shrink-0 items-center justify-center rounded-[2px] border border-[var(--color-border-strong)] text-[9px] font-semibold text-neutral-500 shadow-xs',
-            isLandscape ? 'h-4 w-5' : 'h-5 w-4',
+            'inline-flex shrink-0 items-center justify-center rounded-[2px] border border-[var(--color-border-strong)] text-[9px] font-semibold',
+            isFullScreen
+              ? 'h-4 w-5'
+              : isLandscape
+                ? 'h-4 w-5'
+                : 'h-5 w-4',
           ].join(' ')}
           style={{ backgroundColor: page.backgroundColor }}
           aria-hidden="true"
         >
-          {index + 1}
+          {isFullScreen ? (
+            <Maximize2 className="h-2.5 w-2.5 text-[var(--color-text-secondary)]" />
+          ) : (
+            <span className="text-[var(--color-text-muted)]">{index + 1}</span>
+          )}
         </span>
 
         {isEditing ? (
@@ -89,10 +118,16 @@ export function PageStripItem({
         ) : (
           <span
             onDoubleClick={startEditing}
-            title={`${page.name} (double-click to rename)`}
+            title={`${page.name} · ${formatLabel} (double-click to rename)`}
             className="max-w-[7rem] truncate font-medium"
           >
             {page.name}
+          </span>
+        )}
+
+        {isFullScreen && !isEditing && (
+          <span className="rounded bg-[var(--color-surface-primary)]/80 px-1 py-0.2 text-[9px] font-semibold tracking-wide text-[var(--color-text-muted)] uppercase">
+            FS
           </span>
         )}
       </button>
