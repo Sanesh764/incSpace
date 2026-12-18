@@ -16,17 +16,25 @@ test('isValidTheme validates light, warm, and dark themes', () => {
   assert.equal(isValidTheme(null), false)
 })
 
-test('getInitialTheme reads valid saved theme and falls back to warm', () => {
+test('getInitialTheme defaults to dark and preserves saved theme preference', () => {
+  assert.equal(DEFAULT_APP_THEME, 'dark')
+
+  const emptyStorage = { getItem: () => null }
+  assert.equal(getInitialTheme(emptyStorage), 'dark')
+
   const mockStorage = {
-    data: { [THEME_STORAGE_KEY]: 'dark' },
+    data: { [THEME_STORAGE_KEY]: 'warm' },
     getItem(k) {
       return this.data[k] ?? null
     },
   }
-  assert.equal(getInitialTheme(mockStorage), 'dark')
+  assert.equal(getInitialTheme(mockStorage), 'warm')
+
+  mockStorage.data[THEME_STORAGE_KEY] = 'light'
+  assert.equal(getInitialTheme(mockStorage), 'light')
 
   mockStorage.data[THEME_STORAGE_KEY] = 'invalid'
-  assert.equal(getInitialTheme(mockStorage), DEFAULT_APP_THEME)
+  assert.equal(getInitialTheme(mockStorage), 'dark')
 })
 
 test('applyTheme sets data-theme attribute and persists theme', () => {

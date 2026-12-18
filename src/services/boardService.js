@@ -87,7 +87,7 @@ export function createBoardService(database = defaultDb) {
       const initialCanvas = {
         boardId,
         canvasData: null,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: '#151515',
         paperPattern: 'dotted',
         viewportTransform: [1, 0, 0, 1, 0, 0],
         zoom: 1,

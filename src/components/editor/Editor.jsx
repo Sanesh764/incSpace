@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createInternalClipboard } from '../../canvas/clipboard/clipboardManager.js'
-import { exportNotebookAsPdf } from '../../canvas/export/notebookPdfExporter.js'
-import { exportNotebookPageAsPng } from '../../canvas/export/notebookPngExporter.js'
-import { exportNotebookPageAsSvg } from '../../canvas/export/notebookSvgExporter.js'
 import {
   DEFAULT_BLOCK_SETTINGS,
   DEFAULT_STICKY_SETTINGS,
@@ -66,7 +63,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   const initialBg =
     mode === 'notebook'
       ? (initialBoardData.pages?.[0]?.backgroundColor ?? '#FFFFFF')
-      : (initialBoardData.canvasState?.backgroundColor ?? '#FFFFFF')
+      : (initialBoardData.canvasState?.backgroundColor ?? '#151515')
   const initialAdaptive = getAdaptiveToolDefaults(initialBg)
 
   const [title, setTitle] = useState(board.name)
@@ -122,7 +119,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
 
   // Infinite Canvas appearance & viewport state
   const [infiniteBgColor, setInfiniteBgColor] = useState(
-    initialBoardData.canvasState?.backgroundColor ?? '#FFFFFF',
+    initialBoardData.canvasState?.backgroundColor ?? '#151515',
   )
   const [infinitePattern, setInfinitePattern] = useState(
     initialBoardData.canvasState?.paperPattern ?? 'dotted',
@@ -481,6 +478,9 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       })
 
       try {
+        const { exportNotebookAsPdf } = await import(
+          '../../canvas/export/notebookPdfExporter.js'
+        )
         const liveCanvasSnapshot = canvasApiRef.current?.getSnapshot() ?? null
         const result = await exportNotebookAsPdf({
           boardName: title.trim() || 'Untitled Notebook',
@@ -525,6 +525,9 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     })
 
     try {
+      const { exportNotebookPageAsPng } = await import(
+        '../../canvas/export/notebookPngExporter.js'
+      )
       const liveCanvasSnapshot = canvasApiRef.current?.getSnapshot() ?? null
       await exportNotebookPageAsPng({
         boardName: title.trim() || 'Untitled Notebook',
@@ -561,6 +564,9 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     })
 
     try {
+      const { exportNotebookPageAsSvg } = await import(
+        '../../canvas/export/notebookSvgExporter.js'
+      )
       const liveCanvasSnapshot = canvasApiRef.current?.getSnapshot() ?? null
       await exportNotebookPageAsSvg({
         boardName: title.trim() || 'Untitled Notebook',

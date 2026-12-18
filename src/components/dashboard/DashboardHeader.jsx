@@ -13,7 +13,7 @@ export function DashboardHeader({
   onOpenSidebar,
 }) {
   return (
-    <header className="sticky top-0 z-20 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-primary)]/90 backdrop-blur-sm">
+    <header className="sticky top-0 z-20 border-b border-[var(--color-border-subtle)] bg-[var(--color-bg-sidebar)]/95 backdrop-blur-sm">
       <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         {/* Left: mobile menu trigger + section title */}
         <div className="flex min-w-0 items-center gap-3">

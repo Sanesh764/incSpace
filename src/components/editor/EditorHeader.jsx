@@ -11,12 +11,12 @@ import {
   FileText,
   Loader2,
   MoreHorizontal,
-  PenTool,
   Redo2,
   Save,
   SlidersHorizontal,
   Undo2,
 } from 'lucide-react'
+import { InkSpaceIcon } from '../common/BrandMark.jsx'
 import { ThemeToggle } from '../common/ThemeToggle.jsx'
 
 function formatSavedTime(timestamp) {
@@ -153,12 +153,8 @@ export function EditorHeader({
           <span className="hidden sm:inline">Boards</span>
         </button>
 
-        <span
-          className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)] sm:inline-flex"
-          title="InkSpace"
-          aria-hidden="true"
-        >
-          <PenTool className="h-3.5 w-3.5" strokeWidth={2} />
+        <span className="hidden sm:inline-flex" title="InkSpace">
+          <InkSpaceIcon size={28} />
         </span>
 
         <div className="flex min-w-0 items-center gap-2">

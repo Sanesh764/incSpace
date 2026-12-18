@@ -1,5 +1,5 @@
 export const APP_THEMES = ['light', 'warm', 'dark']
-export const DEFAULT_APP_THEME = 'warm'
+export const DEFAULT_APP_THEME = 'dark'
 export const THEME_STORAGE_KEY = 'inkspace-theme'
 
 const VALID_THEME_SET = new Set(APP_THEMES)

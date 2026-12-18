@@ -1,10 +1,28 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>InkSpace</title>
+    <meta
+      name="description"
+      content="InkSpace is a local-first digital notebook and infinite whiteboard for handwritten notes, diagrams, and visual thinking."
+    />
+    <meta name="theme-color" content="#101114" />
+    <title>InkSpace — Digital Notebook &amp; Infinite Whiteboard</title>
+    <script>
+      ;(function () {
+        try {
+          var t = localStorage.getItem('inkspace-theme')
+          document.documentElement.setAttribute(
+            'data-theme',
+            t === 'light' || t === 'warm' || t === 'dark' ? t : 'dark',
+          )
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'dark')
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
