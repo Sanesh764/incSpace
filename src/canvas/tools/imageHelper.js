@@ -246,6 +246,8 @@ export function decodeImageElement(dataUrl) {
     img.onload = () => {
       const width = img.naturalWidth || img.width
       const height = img.naturalHeight || img.height
+      img.onload = null
+      img.onerror = null
       const check = validateDecodedImageDimensions(width, height)
       if (!check.valid) {
         reject(new Error(check.error))
@@ -254,6 +256,8 @@ export function decodeImageElement(dataUrl) {
       resolve({ element: img, width, height })
     }
     img.onerror = () => {
+      img.onload = null
+      img.onerror = null
       reject(new Error('The image file appears corrupted or cannot be decoded.'))
     }
     img.src = dataUrl

@@ -68,6 +68,9 @@ export function InfiniteWorkspace({
   clipboard,
   onActivateSelectTool,
   onClipboardNotice,
+  onStylusTelemetry,
+  onEditCodeBlock,
+  snappingSettings,
 }) {
   const patternStyle = getCanvasPatternStyle(
     paperStyle,
@@ -95,6 +98,9 @@ export function InfiniteWorkspace({
         onActivateSelectTool={onActivateSelectTool}
         canvasBgColor={bgColor}
         onClipboardNotice={onClipboardNotice}
+        onStylusTelemetry={onStylusTelemetry}
+        onEditCodeBlock={onEditCodeBlock}
+        snappingSettings={snappingSettings}
         className="h-full w-full"
       />
     </div>

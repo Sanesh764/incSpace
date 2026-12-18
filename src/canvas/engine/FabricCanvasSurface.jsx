@@ -25,7 +25,43 @@ import {
   isEmptyTextObject,
   isTextPlacementTool,
 } from '../tools/annotationBuilder.js'
+import {
+  alignSelectedObjects,
+  computeSnappedDelta,
+  DEFAULT_SNAPPING_SETTINGS,
+  groupSelectedObjects,
+  selectAllObjects,
+  selectEntireDsaDiagram,
+  selectObjectsInLasso,
+  ungroupSelectedObject,
+} from '../tools/advancedSelection.js'
 import { applyBrushSettings, isDrawingTool } from '../tools/brushPresets.js'
+import { createCodeBlockObject } from '../tools/codeBlockBuilder.js'
+import {
+  addBinaryTreeChild,
+  applyBinaryTreeLayout,
+  applyGraphLayout,
+  applyLinkedListLayout,
+  createDsaEdgeObject,
+  createDsaId,
+  createDsaNodeObject,
+  createLinkedListDiagram,
+  deleteDsaNodeAndConnectedEdges,
+  duplicateDsaDiagram,
+  getDiagramEdges,
+  getDiagramNodes,
+  insertLinkedListNodeAfter,
+  isDsaNode,
+  rebuildLinkedListConnectors,
+  syncAllDiagramEdges,
+  syncDiagramEdgesForNode,
+  updateDsaNodeLabel,
+} from '../tools/dsaDiagramBuilder.js'
+import {
+  createPalmRejectionGuard,
+  extractStylusTelemetry,
+  isBarrelButtonPressed,
+} from '../tools/stylusHelper.js'
 import { markObjectErasable } from '../tools/eraserAdapter.js'
 import {
   getSelectedObjectSummary,
@@ -77,6 +113,9 @@ export function FabricCanvasSurface({
   onActivateSelectTool = null,
   canvasBgColor = '#FFFFFF',
   onClipboardNotice = null,
+  onStylusTelemetry = null,
+  onEditCodeBlock = null,
+  snappingSettings = DEFAULT_SNAPPING_SETTINGS,
   logicalSize = null,
   className = '',
 }) {
@@ -94,10 +133,26 @@ export function FabricCanvasSurface({
   const onActivateSelectToolRef = useRef(onActivateSelectTool)
   const canvasBgColorRef = useRef(canvasBgColor)
   const onClipboardNoticeRef = useRef(onClipboardNotice)
+  const onStylusTelemetryRef = useRef(onStylusTelemetry)
+  const onEditCodeBlockRef = useRef(onEditCodeBlock)
+  const snappingSettingsRef = useRef(snappingSettings)
+  const dsaGraphStateRef = useRef({
+    diagramId: null,
+    connectMode: false,
+    pendingFromNode: null,
+    directed: true,
+    showWeight: true,
+  })
   const logicalSizeRef = useRef(logicalSize)
   const enableViewportNavRef = useRef(enableViewportNavigation)
   const isSpacePanningRef = useRef(false)
+  const palmGuardRef = useRef(null)
+  const barrelOverrideRef = useRef(null)
+  const lastTelemetryEmitRef = useRef({ time: 0, pointerType: null, hasPressure: null })
+  const resetPanInteractionRef = useRef(null)
   const isRestoringRef = useRef(false)
+  const isSuppressingHistoryRef = useRef(false)
+  const editingTextSessionRef = useRef(null)
   const lastPointerScenePointRef = useRef(null)
   const externalPasteStateRef = useRef({ text: null, count: 0 })
   const insertImagesRef = useRef(null)
@@ -118,6 +173,18 @@ export function FabricCanvasSurface({
   useEffect(() => {
     onClipboardNoticeRef.current = onClipboardNotice
   }, [onClipboardNotice])
+
+  useEffect(() => {
+    onStylusTelemetryRef.current = onStylusTelemetry
+  }, [onStylusTelemetry])
+
+  useEffect(() => {
+    onEditCodeBlockRef.current = onEditCodeBlock
+  }, [onEditCodeBlock])
+
+  useEffect(() => {
+    snappingSettingsRef.current = snappingSettings
+  }, [snappingSettings])
 
   useEffect(() => {
     logicalSizeRef.current = logicalSize
@@ -172,6 +239,7 @@ export function FabricCanvasSurface({
 
     const container = containerRef.current
     const brushes = brushRefs.current
+    const dsaGraphState = dsaGraphStateRef.current
     const rect = container.getBoundingClientRect()
     const initialWidth = Math.max(1, Math.floor(rect.width))
     const initialHeight = Math.max(1, Math.floor(rect.height))
@@ -187,7 +255,8 @@ export function FabricCanvasSurface({
     fabricRef.current = canvas
 
     onCanvasReadyRef.current?.({
-      getSnapshot: () => serializeCanvasState(fabricRef.current),
+      getSnapshot: (options) => serializeCanvasState(fabricRef.current, options),
+      isEditingText: () => Boolean(fabricRef.current?.getActiveObject()?.isEditing),
       loadSnapshot: async (canvasData) => {
         isRestoringRef.current = true
         try {
@@ -243,43 +312,296 @@ export function FabricCanvasSurface({
         emitViewportState(c, onViewportChangeRef.current)
       },
       copySelected: () => clipboardRef.current?.copyFromCanvas(fabricRef.current) ?? false,
-      cutSelected: () =>
-        clipboardRef.current?.cutFromCanvas(fabricRef.current, () => {
-          onSelectionChangeRef.current?.(null)
-          onCanvasModifiedRef.current?.()
-        }) ?? false,
+      cutSelected: () => {
+        isSuppressingHistoryRef.current = true
+        try {
+          return (
+            clipboardRef.current?.cutFromCanvas(fabricRef.current, () => {
+              onSelectionChangeRef.current?.(null)
+              onCanvasModifiedRef.current?.({ commitHistory: true })
+            }) ?? false
+          )
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+      },
       pasteFromClipboard: async () => {
         if (!clipboardRef.current?.hasContent()) return []
         onActivateSelectToolRef.current?.()
-        return clipboardRef.current.pasteToCanvas(fabricRef.current, {
-          mode: enableViewportNavRef.current ? 'canvas' : 'notebook',
-          onModified: () => onCanvasModifiedRef.current?.(),
-          onSelectionSynced: (obj) =>
-            onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
-        })
+        isSuppressingHistoryRef.current = true
+        try {
+          return await clipboardRef.current.pasteToCanvas(fabricRef.current, {
+            mode: enableViewportNavRef.current ? 'canvas' : 'notebook',
+            onModified: () => onCanvasModifiedRef.current?.({ commitHistory: true }),
+            onSelectionSynced: (obj) =>
+              onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
+          })
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
       },
       duplicateSelected: async () => {
         onActivateSelectToolRef.current?.()
-        return (
-          clipboardRef.current?.duplicateOnCanvas(fabricRef.current, {
-            mode: enableViewportNavRef.current ? 'canvas' : 'notebook',
-            onModified: () => onCanvasModifiedRef.current?.(),
-            onSelectionSynced: (obj) =>
-              onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
-          }) ?? []
-        )
+        isSuppressingHistoryRef.current = true
+        try {
+          return (
+            (await clipboardRef.current?.duplicateOnCanvas(fabricRef.current, {
+              mode: enableViewportNavRef.current ? 'canvas' : 'notebook',
+              onModified: () => onCanvasModifiedRef.current?.({ commitHistory: true }),
+              onSelectionSynced: (obj) =>
+                onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
+            })) ?? []
+          )
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
       },
       insertImageFile: async (file, options = {}) => {
         if (!insertImagesRef.current) return []
         return insertImagesRef.current([file], options)
       },
+      insertOrUpdateCodeBlock: async (data, { replaceActive = false } = {}) => {
+        const c = fabricRef.current
+        if (!c) return null
+        const active = c.getActiveObject()
+        const isReplacing =
+          replaceActive && active?.inkspaceType === 'code-block'
+
+        let left = 80
+        let top = 80
+        if (isReplacing) {
+          left = active.left
+          top = active.top
+        } else if (enableViewportNavRef.current) {
+          const vpt = c.viewportTransform ?? [1, 0, 0, 1, 0, 0]
+          const z = c.getZoom() || 1
+          const anchor = lastPointerScenePointRef.current
+          left = anchor ? anchor.x : (-vpt[4] + c.getWidth() / 2) / z - 180
+          top = anchor ? anchor.y : (-vpt[5] + c.getHeight() / 2) / z - 100
+        } else {
+          const boundW = logicalSizeRef.current?.width ?? c.getWidth()
+          const boundH = logicalSizeRef.current?.height ?? c.getHeight()
+          left = Math.max(24, Math.min(boundW - 340, 48))
+          top = Math.max(24, Math.min(boundH - 220, 64))
+        }
+
+        const blockObj = await createCodeBlockObject({
+          ...data,
+          left,
+          top,
+          maxWidth: enableViewportNavRef.current
+            ? 680
+            : Math.max(280, (logicalSizeRef.current?.width ?? c.getWidth()) - 64),
+        })
+
+        isSuppressingHistoryRef.current = true
+        try {
+          if (isReplacing) {
+            blockObj.set({
+              scaleX: active.scaleX ?? 1,
+              scaleY: active.scaleY ?? 1,
+              angle: active.angle ?? 0,
+            })
+            c.remove(active)
+          }
+          c.add(blockObj)
+          blockObj.setCoords?.()
+          c.setActiveObject(blockObj)
+          c.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        onActivateSelectToolRef.current?.()
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(blockObj))
+        onCanvasModifiedRef.current?.({ commitHistory: true })
+        return blockObj
+      },
+      runDsaAction: (action, payload = {}) => {
+        const c = fabricRef.current
+        if (!c) return { ok: false }
+        const active = c.getActiveObject()
+
+        if (action === 'set-connect-mode') {
+          dsaGraphStateRef.current.connectMode = Boolean(payload.enabled)
+          dsaGraphStateRef.current.pendingFromNode = null
+          return { ok: true }
+        }
+
+        isSuppressingHistoryRef.current = true
+        let committed = false
+        try {
+          if (action === 'add-tree-child' && isDsaNode(active)) {
+            const res = addBinaryTreeChild(c, active, payload.side, payload)
+            if (!res.created) {
+              onClipboardNoticeRef.current?.({ type: 'warning', message: res.reason })
+              return { ok: false, reason: res.reason }
+            }
+            c.setActiveObject(res.node)
+            committed = true
+          } else if (action === 'apply-tree-layout' && active?.diagramId) {
+            applyBinaryTreeLayout(c, active.diagramId, payload.direction, payload)
+            committed = true
+          } else if (action === 'apply-graph-layout') {
+            const targetDiagramId =
+              active?.diagramId ?? dsaGraphStateRef.current.diagramId
+            if (targetDiagramId) {
+              applyGraphLayout(c, targetDiagramId, payload.layoutType)
+              committed = true
+            }
+          } else if (action === 'insert-list-node' && isDsaNode(active)) {
+            const count = getDiagramNodes(c, active.diagramId).length
+            const created = insertLinkedListNodeAfter(c, active, {
+              label: payload.label ?? String((count + 1) * 10),
+            })
+            if (created) {
+              c.setActiveObject(created)
+              committed = true
+            }
+          } else if (action === 'toggle-list-mode' && active?.diagramId) {
+            rebuildLinkedListConnectors(c, active.diagramId, payload.listMode)
+            committed = true
+          } else if (action === 'apply-list-layout' && active?.diagramId) {
+            applyLinkedListLayout(c, active.diagramId, payload.spacing)
+            committed = true
+          } else if (action === 'update-node-label' && isDsaNode(active)) {
+            updateDsaNodeLabel(c, active, payload.label)
+            committed = true
+          } else if (action === 'toggle-graph-directed') {
+            const targetDiagramId =
+              active?.diagramId ?? dsaGraphStateRef.current.diagramId
+            dsaGraphStateRef.current.directed = Boolean(payload.directed)
+            if (targetDiagramId) {
+              for (const edge of getDiagramEdges(c, targetDiagramId)) {
+                edge.directed = Boolean(payload.directed)
+              }
+              syncAllDiagramEdges(c, targetDiagramId)
+              committed = true
+            }
+          } else if (
+            action === 'update-edge-weight' &&
+            active?.inkspaceType === 'dsa-edge'
+          ) {
+            active.weight = String(payload.weight ?? '')
+            active.showWeight = payload.showWeight !== false
+            syncAllDiagramEdges(c, active.diagramId)
+            committed = true
+          } else if (action === 'duplicate-diagram' && active?.diagramId) {
+            const dupes = duplicateDsaDiagram(c, active.diagramId)
+            if (dupes.length > 0) {
+              c.setActiveObject(dupes[0])
+              committed = true
+            }
+          } else if (action === 'select-diagram' && active?.diagramId) {
+            const members = selectEntireDsaDiagram(c, active.diagramId)
+            if (members.length > 0) {
+              onActivateSelectToolRef.current?.()
+            }
+          }
+          c.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+
+        if (committed) {
+          onSelectionChangeRef.current?.(getSelectedObjectSummary(c.getActiveObject()))
+          onCanvasModifiedRef.current?.({ commitHistory: true })
+        }
+        return { ok: committed }
+      },
+      groupSelected: () => {
+        const c = fabricRef.current
+        if (!c) return null
+        isSuppressingHistoryRef.current = true
+        let group = null
+        try {
+          group = groupSelectedObjects(c)
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        if (group) {
+          onSelectionChangeRef.current?.(getSelectedObjectSummary(group))
+          onCanvasModifiedRef.current?.({ commitHistory: true })
+        }
+        return group
+      },
+      ungroupSelected: () => {
+        const c = fabricRef.current
+        if (!c) return []
+        isSuppressingHistoryRef.current = true
+        let items = []
+        try {
+          items = ungroupSelectedObject(c)
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        if (items.length > 0) {
+          onSelectionChangeRef.current?.(getSelectedObjectSummary(c.getActiveObject()))
+          onCanvasModifiedRef.current?.({ commitHistory: true })
+        }
+        return items
+      },
+      selectAll: () => {
+        const c = fabricRef.current
+        if (!c) return []
+        onActivateSelectToolRef.current?.()
+        const objs = selectAllObjects(c)
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(c.getActiveObject()))
+        return objs
+      },
+      alignSelected: (alignment) => {
+        const c = fabricRef.current
+        if (!c) return false
+        isSuppressingHistoryRef.current = true
+        let ok = false
+        try {
+          ok = alignSelectedObjects(c, alignment)
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        if (ok) {
+          onSelectionChangeRef.current?.(getSelectedObjectSummary(c.getActiveObject()))
+          onCanvasModifiedRef.current?.({ commitHistory: true })
+        }
+        return ok
+      },
+      applyBulkOpacity: (opacityPercent) => {
+        const c = fabricRef.current
+        const active = c?.getActiveObject()
+        if (!c || !active) return false
+        const val = Math.max(0.1, Math.min(1, Number(opacityPercent) / 100))
+        if (active.type === 'activeselection' && typeof active.getObjects === 'function') {
+          for (const m of active.getObjects()) {
+            m.set('opacity', val)
+          }
+        } else {
+          active.set('opacity', val)
+        }
+        c.requestRenderAll()
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(active))
+        onCanvasModifiedRef.current?.({ commitHistory: true })
+        return true
+      },
     })
 
-    const notifyModified = (event) => {
+    const notifyModified = (event, { commitHistory = true } = {}) => {
       if (isRestoringRef.current || event?.target?.inkspacePreview) {
         return
       }
-      onCanvasModifiedRef.current?.()
+      const shouldCommit = commitHistory && !isSuppressingHistoryRef.current
+      onCanvasModifiedRef.current?.({ commitHistory: shouldCommit })
+    }
+
+    const handleObjectAdded = (event) => {
+      if (
+        isRestoringRef.current ||
+        isSuppressingHistoryRef.current ||
+        event?.target?.inkspacePreview ||
+        event?.target?._isPendingInitialTextEdit ||
+        canvas.isDrawingMode
+      ) {
+        return
+      }
+      onCanvasModifiedRef.current?.({ commitHistory: true })
     }
 
     const handlePathCreated = (event) => {
@@ -287,7 +609,7 @@ export function FabricCanvasSurface({
         markObjectErasable(event.path)
         event.path.set({ selectable: false, evented: false })
       }
-      notifyModified(event)
+      notifyModified(event, { commitHistory: true })
     }
 
     const syncSelection = () => {
@@ -296,27 +618,152 @@ export function FabricCanvasSurface({
       )
     }
 
+    const renderSnapGuides = (guides) => {
+      const ctx = canvas.contextTop
+      if (!ctx) return
+      canvas.clearContext(ctx)
+      if (!guides || guides.length === 0) return
+      const vpt = canvas.viewportTransform ?? [1, 0, 0, 1, 0, 0]
+      ctx.save()
+      ctx.transform(vpt[0], vpt[1], vpt[2], vpt[3], vpt[4], vpt[5])
+      ctx.strokeStyle = '#71D6A3'
+      ctx.lineWidth = 1 / Math.max(0.1, canvas.getZoom())
+      ctx.setLineDash([4 / Math.max(0.1, canvas.getZoom()), 4 / Math.max(0.1, canvas.getZoom())])
+      for (const g of guides) {
+        ctx.beginPath()
+        if (g.axis === 'x') {
+          ctx.moveTo(g.pos, -10000)
+          ctx.lineTo(g.pos, 10000)
+        } else {
+          ctx.moveTo(-10000, g.pos)
+          ctx.lineTo(10000, g.pos)
+        }
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    const handleObjectMoving = (event) => {
+      if (isRestoringRef.current || !event?.target) {
+        return
+      }
+      const target = event.target
+      const snapCfg = snappingSettingsRef.current
+      if (snapCfg?.snapToGrid || snapCfg?.smartGuides) {
+        const movingSet = new Set(
+          target.type === 'activeselection' && typeof target.getObjects === 'function'
+            ? target.getObjects()
+            : [target],
+        )
+        const otherBoundsList = canvas
+          .getObjects()
+          .filter((o) => o && o !== target && !movingSet.has(o) && !o.inkspacePreview)
+          .map((o) => o.getBoundingRect())
+
+        const { dx, dy, guides } = computeSnappedDelta({
+          targetBounds: target.getBoundingRect(),
+          otherBoundsList,
+          settings: snapCfg,
+          zoom: canvas.getZoom(),
+          bypassSnap: Boolean(event.e?.altKey),
+        })
+        if (dx !== 0 || dy !== 0) {
+          target.set({
+            left: (target.left ?? 0) + dx,
+            top: (target.top ?? 0) + dy,
+          })
+          target.setCoords?.()
+        }
+        renderSnapGuides(guides)
+      }
+
+      if (isDsaNode(target)) {
+        isSuppressingHistoryRef.current = true
+        try {
+          syncDiagramEdgesForNode(canvas, target)
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+      }
+    }
+
     const handleObjectModified = (event) => {
+      canvas.clearContext(canvas.contextTop)
+      if (isDsaNode(event?.target)) {
+        isSuppressingHistoryRef.current = true
+        try {
+          syncDiagramEdgesForNode(canvas, event.target)
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+      }
       syncSelection()
-      notifyModified(event)
+      notifyModified(event, { commitHistory: true })
+    }
+
+    const handleMouseDblClick = (opt) => {
+      const target = opt?.target
+      if (target?.inkspaceType === 'code-block') {
+        onEditCodeBlockRef.current?.(getSelectedObjectSummary(target))
+      }
     }
 
     const handleObjectRemoved = (event) => {
       syncSelection()
-      notifyModified(event)
+      notifyModified(event, { commitHistory: true })
+    }
+
+    const handleEditingEntered = (event) => {
+      const target = event?.target
+      if (!target) {
+        return
+      }
+      editingTextSessionRef.current = {
+        target,
+        initialText: target.text ?? '',
+      }
+    }
+
+    const handleTextChanged = (event) => {
+      notifyModified(event, { commitHistory: false })
     }
 
     const handleEditingExited = (event) => {
       const target = event?.target
+      const session = editingTextSessionRef.current
+      editingTextSessionRef.current = null
+
       if (target && isEmptyTextObject(target)) {
-        canvas.remove(target)
-        canvas.discardActiveObject()
-        canvas.requestRenderAll()
+        const wasPendingNew = Boolean(target._isPendingInitialTextEdit)
+        delete target._isPendingInitialTextEdit
+        isSuppressingHistoryRef.current = true
+        try {
+          canvas.remove(target)
+          canvas.discardActiveObject()
+          canvas.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
         onSelectionChangeRef.current?.(null)
+        if (!wasPendingNew) {
+          onCanvasModifiedRef.current?.({ commitHistory: true })
+        }
         return
       }
+
+      const wasPendingNew = Boolean(target?._isPendingInitialTextEdit)
+      if (target) {
+        delete target._isPendingInitialTextEdit
+      }
+      const textChanged =
+        wasPendingNew ||
+        (session?.target === target &&
+          session.initialText !== (target?.text ?? ''))
+
       syncSelection()
-      notifyModified(event)
+      if (textChanged) {
+        notifyModified(event, { commitHistory: true })
+      }
     }
 
     const handlePointerTrack = (opt) => {
@@ -327,16 +774,136 @@ export function FabricCanvasSurface({
       }
     }
 
+    const clearActiveTransform = (event) => {
+      if (!canvas._currentTransform) {
+        return
+      }
+      if (typeof canvas.endCurrentTransform === 'function') {
+        canvas.endCurrentTransform(event)
+      } else {
+        canvas._currentTransform = null
+      }
+    }
+
+    const handlePointerCancelOrBlur = (event) => {
+      palmGuardRef.current?.reset()
+      if (barrelOverrideRef.current) {
+        barrelOverrideRef.current = null
+        applyBrushSettings(canvas, brushSettingsRef.current, brushes)
+      }
+      if (canvas._currentTransform) {
+        clearActiveTransform(event)
+        canvas.requestRenderAll()
+      }
+      if (canvas._isCurrentlyDrawing) {
+        canvas._isCurrentlyDrawing = false
+        canvas.clearContext(canvas.contextTop)
+      }
+    }
+
+    const handleSafePointerMove = (event) => {
+      if (
+        canvas._currentTransform &&
+        event.pointerType !== 'touch' &&
+        event.buttons === 0
+      ) {
+        clearActiveTransform(event)
+        canvas.requestRenderAll()
+      }
+    }
+
+    if (!palmGuardRef.current) {
+      palmGuardRef.current = createPalmRejectionGuard()
+    }
+
+    const handleUpperPointerCapture = (event) => {
+      if (palmGuardRef.current?.shouldIgnoreEvent(event)) {
+        event.stopImmediatePropagation()
+        event.preventDefault()
+        return
+      }
+
+      const telemetry = extractStylusTelemetry(event)
+      const now = Date.now()
+      const last = lastTelemetryEmitRef.current
+      if (
+        onStylusTelemetryRef.current &&
+        (telemetry.pointerType !== last.pointerType ||
+          telemetry.hasPressure !== last.hasPressure ||
+          now - last.time > 140)
+      ) {
+        lastTelemetryEmitRef.current = {
+          time: now,
+          pointerType: telemetry.pointerType,
+          hasPressure: telemetry.hasPressure,
+        }
+        onStylusTelemetryRef.current({
+          pointerType: telemetry.pointerType,
+          hasPressure: telemetry.hasPressure,
+          lastPressure: telemetry.pressure,
+          tiltX: telemetry.tiltX,
+          tiltY: telemetry.tiltY,
+        })
+      }
+
+      const barrelAction =
+        brushSettingsRef.current?.stylusSettings?.barrelButtonAction
+      if (
+        telemetry.isPen &&
+        barrelAction &&
+        barrelAction !== 'none'
+      ) {
+        if (event.type === 'pointerdown' && isBarrelButtonPressed(event)) {
+          barrelOverrideRef.current = barrelAction
+          if (barrelAction === 'eraser') {
+            applyBrushSettings(
+              canvas,
+              { ...brushSettingsRef.current, activeTool: 'eraser' },
+              brushes,
+            )
+          } else if (barrelAction === 'pan') {
+            isSpacePanningRef.current = true
+            applyBrushSettings(
+              canvas,
+              { ...brushSettingsRef.current, activeTool: 'pan' },
+              brushes,
+            )
+          }
+        } else if (
+          (event.type === 'pointerup' || event.type === 'pointercancel') &&
+          barrelOverrideRef.current
+        ) {
+          barrelOverrideRef.current = null
+          isSpacePanningRef.current = false
+          applyBrushSettings(canvas, brushSettingsRef.current, brushes)
+        }
+      }
+    }
+
+    const upperCanvasEl = canvas.upperCanvasEl
+    upperCanvasEl?.addEventListener('pointerdown', handleUpperPointerCapture, true)
+    upperCanvasEl?.addEventListener('pointermove', handleUpperPointerCapture, true)
+    upperCanvasEl?.addEventListener('pointerup', handleUpperPointerCapture, true)
+    upperCanvasEl?.addEventListener('pointercancel', handleUpperPointerCapture, true)
+    upperCanvasEl?.addEventListener('lostpointercapture', handleUpperPointerCapture, true)
+    upperCanvasEl?.addEventListener('pointercancel', handlePointerCancelOrBlur)
+    upperCanvasEl?.addEventListener('lostpointercapture', handlePointerCancelOrBlur)
+    window.addEventListener('pointermove', handleSafePointerMove, true)
+    window.addEventListener('blur', handlePointerCancelOrBlur)
+
     canvas.on('mouse:move', handlePointerTrack)
     canvas.on('mouse:down', handlePointerTrack)
     canvas.on('path:created', handlePathCreated)
-    canvas.on('object:added', notifyModified)
+    canvas.on('object:added', handleObjectAdded)
     canvas.on('selection:created', syncSelection)
     canvas.on('selection:updated', syncSelection)
     canvas.on('selection:cleared', syncSelection)
+    canvas.on('object:moving', handleObjectMoving)
     canvas.on('object:modified', handleObjectModified)
+    canvas.on('mouse:dblclick', handleMouseDblClick)
     canvas.on('object:removed', handleObjectRemoved)
-    canvas.on('text:changed', notifyModified)
+    canvas.on('editing:entered', handleEditingEntered)
+    canvas.on('text:changed', handleTextChanged)
     canvas.on('editing:exited', handleEditingExited)
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -369,17 +936,33 @@ export function FabricCanvasSurface({
 
     return () => {
       resizeObserver.disconnect()
+      upperCanvasEl?.removeEventListener('pointerdown', handleUpperPointerCapture, true)
+      upperCanvasEl?.removeEventListener('pointermove', handleUpperPointerCapture, true)
+      upperCanvasEl?.removeEventListener('pointerup', handleUpperPointerCapture, true)
+      upperCanvasEl?.removeEventListener('pointercancel', handleUpperPointerCapture, true)
+      upperCanvasEl?.removeEventListener('lostpointercapture', handleUpperPointerCapture, true)
+      upperCanvasEl?.removeEventListener('pointercancel', handlePointerCancelOrBlur)
+      upperCanvasEl?.removeEventListener('lostpointercapture', handlePointerCancelOrBlur)
+      window.removeEventListener('pointermove', handleSafePointerMove, true)
+      window.removeEventListener('blur', handlePointerCancelOrBlur)
       canvas.off('mouse:move', handlePointerTrack)
       canvas.off('mouse:down', handlePointerTrack)
       canvas.off('path:created', handlePathCreated)
-      canvas.off('object:added', notifyModified)
+      canvas.off('object:added', handleObjectAdded)
       canvas.off('selection:created', syncSelection)
       canvas.off('selection:updated', syncSelection)
       canvas.off('selection:cleared', syncSelection)
+      canvas.off('object:moving', handleObjectMoving)
       canvas.off('object:modified', handleObjectModified)
+      canvas.off('mouse:dblclick', handleMouseDblClick)
       canvas.off('object:removed', handleObjectRemoved)
-      canvas.off('text:changed', notifyModified)
+      canvas.off('editing:entered', handleEditingEntered)
+      canvas.off('text:changed', handleTextChanged)
       canvas.off('editing:exited', handleEditingExited)
+
+      palmGuardRef.current?.reset()
+      dsaGraphState.pendingFromNode = null
+      barrelOverrideRef.current = null
 
       if (brushes.eraserBrush) {
         brushes.eraserBrush.dispose()
@@ -390,6 +973,8 @@ export function FabricCanvasSurface({
       onCanvasReadyRef.current?.(null)
 
       if (fabricRef.current) {
+        fabricRef.current.off?.()
+        fabricRef.current.clear?.()
         fabricRef.current.dispose()
         fabricRef.current = null
       }
@@ -445,9 +1030,14 @@ export function FabricCanvasSurface({
               }),
           )
 
-          canvas.add(imgObj)
-          imgObj.setCoords?.()
-          inserted.push(imgObj)
+          isSuppressingHistoryRef.current = true
+          try {
+            canvas.add(imgObj)
+            imgObj.setCoords?.()
+            inserted.push(imgObj)
+          } finally {
+            isSuppressingHistoryRef.current = false
+          }
         } catch (error) {
           onClipboardNoticeRef.current?.({
             type: 'error',
@@ -458,11 +1048,27 @@ export function FabricCanvasSurface({
 
       if (inserted.length > 0) {
         const lastInserted = inserted[inserted.length - 1]
+        resetPanInteractionRef.current?.()
+        if (canvas._currentTransform) {
+          if (typeof canvas.endCurrentTransform === 'function') {
+            canvas.endCurrentTransform()
+          } else {
+            canvas._currentTransform = null
+          }
+        }
+        if (canvas._isCurrentlyDrawing) {
+          canvas._isCurrentlyDrawing = false
+        }
+        canvas.isDrawingMode = false
+        canvas.selection = false
+        canvas.defaultCursor = 'default'
+        canvas.hoverCursor = 'move'
         onActivateSelectToolRef.current?.()
         canvas.setActiveObject(lastInserted)
+        lastInserted.setCoords?.()
         canvas.requestRenderAll()
         onSelectionChangeRef.current?.(getSelectedObjectSummary(lastInserted))
-        onCanvasModifiedRef.current?.()
+        onCanvasModifiedRef.current?.({ commitHistory: true })
         onClipboardNoticeRef.current?.(null)
       }
 
@@ -488,10 +1094,16 @@ export function FabricCanvasSurface({
 
     const unsubscribe = eraserBrush.on('end', (event) => {
       event.preventDefault()
-      eraserBrush.commit(event.detail).then(() => {
-        canvas.requestRenderAll()
-        onCanvasModifiedRef.current?.()
-      })
+      isSuppressingHistoryRef.current = true
+      eraserBrush
+        .commit(event.detail)
+        .then(() => {
+          canvas.requestRenderAll()
+        })
+        .finally(() => {
+          isSuppressingHistoryRef.current = false
+          onCanvasModifiedRef.current?.({ commitHistory: true })
+        })
     })
 
     return () => {
@@ -549,8 +1161,10 @@ export function FabricCanvasSurface({
       isPanDragging = false
       if (panRafId !== null) {
         window.cancelAnimationFrame(panRafId)
-        flushPan()
+        panRafId = null
       }
+      pendingDx = 0
+      pendingDy = 0
       const shouldBeGrab =
         isSpacePanningRef.current ||
         brushSettingsRef.current?.activeTool === 'pan'
@@ -558,6 +1172,11 @@ export function FabricCanvasSurface({
       canvas.defaultCursor = nextCursor
       canvas.hoverCursor = nextCursor
       canvas.setCursor?.(nextCursor)
+    }
+
+    resetPanInteractionRef.current = () => {
+      isSpacePanningRef.current = false
+      stopPanDrag()
     }
 
     const handleMouseDown = (opt) => {
@@ -628,16 +1247,24 @@ export function FabricCanvasSurface({
       }
     }
 
+    const handleWindowBlur = () => {
+      stopPanDrag()
+      endSpacePan()
+    }
+
     container.addEventListener('wheel', handleWheel, { passive: false })
     canvas.on('mouse:down', handleMouseDown)
     canvas.on('mouse:move', handleMouseMove)
     canvas.on('mouse:up', stopPanDrag)
     window.addEventListener('mouseup', stopPanDrag)
+    window.addEventListener('pointerup', stopPanDrag)
+    window.addEventListener('pointercancel', stopPanDrag)
     window.addEventListener('keydown', handleSpaceKeyDown)
     window.addEventListener('keyup', handleSpaceKeyUp)
-    window.addEventListener('blur', endSpacePan)
+    window.addEventListener('blur', handleWindowBlur)
 
     return () => {
+      resetPanInteractionRef.current = null
       stopPanDrag()
       isSpacePanningRef.current = false
       container.removeEventListener('wheel', handleWheel)
@@ -645,9 +1272,11 @@ export function FabricCanvasSurface({
       canvas.off('mouse:move', handleMouseMove)
       canvas.off('mouse:up', stopPanDrag)
       window.removeEventListener('mouseup', stopPanDrag)
+      window.removeEventListener('pointerup', stopPanDrag)
+      window.removeEventListener('pointercancel', stopPanDrag)
       window.removeEventListener('keydown', handleSpaceKeyDown)
       window.removeEventListener('keyup', handleSpaceKeyUp)
-      window.removeEventListener('blur', endSpacePan)
+      window.removeEventListener('blur', handleWindowBlur)
     }
   }, [enableViewportNavigation])
 
@@ -802,6 +1431,7 @@ export function FabricCanvasSurface({
             )
           : createTextObject(point, brushSettingsRef.current?.textSettings)
 
+      obj._isPendingInitialTextEdit = true
       canvas.add(obj)
       canvas.setActiveObject(obj)
       obj.enterEditing()
@@ -814,6 +1444,219 @@ export function FabricCanvasSurface({
       canvas.off('mouse:down', handleMouseDown)
     }
   }, [activeTool, enableViewportNavigation])
+
+  // Interactive click-to-place & connect for DSA Diagram builders (Graph, Binary Tree, Linked List)
+  useEffect(() => {
+    const canvas = fabricRef.current
+    if (
+      !canvas ||
+      !activeTool ||
+      !['dsa-graph', 'dsa-tree', 'dsa-list'].includes(activeTool)
+    ) {
+      return undefined
+    }
+
+    const handleDsaMouseDown = (opt) => {
+      if (isSpacePanningRef.current || !opt?.e) {
+        return
+      }
+      const rawPoint = canvas.getScenePoint(opt.e)
+      const pt = enableViewportNavigation
+        ? { x: rawPoint.x, y: rawPoint.y }
+        : clampPointToCanvas(
+            rawPoint,
+            Math.max(40, (logicalSizeRef.current?.width ?? canvas.getWidth()) - 40),
+            Math.max(40, (logicalSizeRef.current?.height ?? canvas.getHeight()) - 40),
+          )
+
+      const hitNode = isDsaNode(opt.target) ? opt.target : null
+
+      if (activeTool === 'dsa-graph') {
+        if (hitNode && dsaGraphStateRef.current.connectMode) {
+          const pending = dsaGraphStateRef.current.pendingFromNode
+          if (!pending) {
+            dsaGraphStateRef.current.pendingFromNode = hitNode
+            canvas.setActiveObject(hitNode)
+            canvas.requestRenderAll()
+            return
+          }
+          if (pending.nodeId !== hitNode.nodeId) {
+            isSuppressingHistoryRef.current = true
+            try {
+              const edge = createDsaEdgeObject({
+                diagramId: pending.diagramId,
+                diagramKind: 'graph',
+                fromNode: pending,
+                toNode: hitNode,
+                directed: dsaGraphStateRef.current.directed,
+                showWeight: dsaGraphStateRef.current.showWeight,
+              })
+              canvas.add(edge)
+              if (typeof canvas.sendObjectToBack === 'function') {
+                canvas.sendObjectToBack(edge)
+              }
+              canvas.setActiveObject(edge)
+              canvas.requestRenderAll()
+            } finally {
+              isSuppressingHistoryRef.current = false
+            }
+            dsaGraphStateRef.current.pendingFromNode = null
+            onSelectionChangeRef.current?.(getSelectedObjectSummary(canvas.getActiveObject()))
+            onCanvasModifiedRef.current?.({ commitHistory: true })
+          }
+          return
+        }
+
+        if (!hitNode) {
+          const diagramId =
+            dsaGraphStateRef.current.diagramId ?? createDsaId('graph')
+          dsaGraphStateRef.current.diagramId = diagramId
+          const count = getDiagramNodes(canvas, diagramId).length
+          isSuppressingHistoryRef.current = true
+          let node
+          try {
+            node = createDsaNodeObject({
+              diagramId,
+              diagramKind: 'graph',
+              label: String(count),
+              x: pt.x,
+              y: pt.y,
+            })
+            canvas.add(node)
+            canvas.setActiveObject(node)
+            canvas.requestRenderAll()
+          } finally {
+            isSuppressingHistoryRef.current = false
+          }
+          onSelectionChangeRef.current?.(getSelectedObjectSummary(node))
+          onCanvasModifiedRef.current?.({ commitHistory: true })
+        }
+        return
+      }
+
+      if (activeTool === 'dsa-tree' && !hitNode) {
+        const diagramId = createDsaId('tree')
+        isSuppressingHistoryRef.current = true
+        let root
+        try {
+          root = createDsaNodeObject({
+            diagramId,
+            diagramKind: 'tree',
+            label: '1',
+            x: pt.x,
+            y: pt.y,
+          })
+          canvas.add(root)
+          canvas.setActiveObject(root)
+          canvas.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        onActivateSelectToolRef.current?.()
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(root))
+        onCanvasModifiedRef.current?.({ commitHistory: true })
+        return
+      }
+
+      if (activeTool === 'dsa-list' && !hitNode) {
+        isSuppressingHistoryRef.current = true
+        let created
+        try {
+          created = createLinkedListDiagram(canvas, {
+            values: ['10', '20', '30'],
+            x: pt.x,
+            y: pt.y,
+          })
+          if (created.nodes[0]) {
+            canvas.setActiveObject(created.nodes[0])
+          }
+          canvas.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        onActivateSelectToolRef.current?.()
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(created.nodes[0]))
+        onCanvasModifiedRef.current?.({ commitHistory: true })
+      }
+    }
+
+    canvas.on('mouse:down', handleDsaMouseDown)
+    return () => {
+      canvas.off('mouse:down', handleDsaMouseDown)
+    }
+  }, [activeTool, enableViewportNavigation])
+
+  // Freeform Lasso selection tool (draws temporary polygon on contextTop, never serialized)
+  useEffect(() => {
+    const canvas = fabricRef.current
+    if (!canvas || activeTool !== 'lasso') {
+      return undefined
+    }
+
+    let lassoPoints = null
+
+    const drawLassoOverlay = (pts) => {
+      const ctx = canvas.contextTop
+      if (!ctx) return
+      canvas.clearContext(ctx)
+      if (!pts || pts.length < 2) return
+      const vpt = canvas.viewportTransform ?? [1, 0, 0, 1, 0, 0]
+      const z = Math.max(0.1, canvas.getZoom())
+      ctx.save()
+      ctx.transform(vpt[0], vpt[1], vpt[2], vpt[3], vpt[4], vpt[5])
+      ctx.beginPath()
+      ctx.moveTo(pts[0].x, pts[0].y)
+      for (let i = 1; i < pts.length; i += 1) {
+        ctx.lineTo(pts[i].x, pts[i].y)
+      }
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(113, 214, 163, 0.12)'
+      ctx.fill()
+      ctx.strokeStyle = '#71D6A3'
+      ctx.lineWidth = 1.5 / z
+      ctx.setLineDash([5 / z, 4 / z])
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    const handleLassoDown = (opt) => {
+      if (isSpacePanningRef.current || !opt?.e) return
+      const pt = canvas.getScenePoint(opt.e)
+      lassoPoints = [{ x: pt.x, y: pt.y }]
+      drawLassoOverlay(lassoPoints)
+    }
+
+    const handleLassoMove = (opt) => {
+      if (!lassoPoints || isSpacePanningRef.current || !opt?.e) return
+      const pt = canvas.getScenePoint(opt.e)
+      lassoPoints.push({ x: pt.x, y: pt.y })
+      drawLassoOverlay(lassoPoints)
+    }
+
+    const handleLassoUp = () => {
+      if (!lassoPoints) return
+      const pts = lassoPoints
+      lassoPoints = null
+      canvas.clearContext(canvas.contextTop)
+      const selected = selectObjectsInLasso(canvas, pts)
+      if (selected.length > 0) {
+        onActivateSelectToolRef.current?.()
+      }
+      onSelectionChangeRef.current?.(getSelectedObjectSummary(canvas.getActiveObject()))
+    }
+
+    canvas.on('mouse:down', handleLassoDown)
+    canvas.on('mouse:move', handleLassoMove)
+    canvas.on('mouse:up', handleLassoUp)
+
+    return () => {
+      lassoPoints = null
+      canvas.clearContext(canvas.contextTop)
+      canvas.off('mouse:down', handleLassoDown)
+      canvas.off('mouse:move', handleLassoMove)
+      canvas.off('mouse:up', handleLassoUp)
+    }
+  }, [activeTool])
 
   // Keyboard Delete / Backspace / Escape handling (safe during text editing)
   useEffect(() => {
@@ -847,14 +1690,56 @@ export function FabricCanvasSurface({
 
       if ((event.ctrlKey || event.metaKey) && !event.altKey) {
         const key = event.key.toLowerCase()
+        if (key === 'a') {
+          event.preventDefault()
+          onActivateSelectToolRef.current?.()
+          selectAllObjects(canvas)
+          onSelectionChangeRef.current?.(getSelectedObjectSummary(canvas.getActiveObject()))
+          return
+        }
+        if (key === 'g' && !event.shiftKey) {
+          event.preventDefault()
+          isSuppressingHistoryRef.current = true
+          let grouped = null
+          try {
+            grouped = groupSelectedObjects(canvas)
+          } finally {
+            isSuppressingHistoryRef.current = false
+          }
+          if (grouped) {
+            onSelectionChangeRef.current?.(getSelectedObjectSummary(grouped))
+            onCanvasModifiedRef.current?.({ commitHistory: true })
+          }
+          return
+        }
+        if (key === 'g' && event.shiftKey) {
+          event.preventDefault()
+          isSuppressingHistoryRef.current = true
+          let ungrouped = []
+          try {
+            ungrouped = ungroupSelectedObject(canvas)
+          } finally {
+            isSuppressingHistoryRef.current = false
+          }
+          if (ungrouped.length > 0) {
+            onSelectionChangeRef.current?.(getSelectedObjectSummary(canvas.getActiveObject()))
+            onCanvasModifiedRef.current?.({ commitHistory: true })
+          }
+          return
+        }
         if (key === 'd' && active && clipboardRef.current) {
           event.preventDefault()
           onActivateSelectToolRef.current?.()
-          clipboardRef.current.duplicateOnCanvas(canvas, {
-            mode: enableViewportNavigation ? 'canvas' : 'notebook',
-            onModified: () => onCanvasModifiedRef.current?.(),
-            onSelectionSynced: (obj) =>
-              onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
+          isSuppressingHistoryRef.current = true
+          Promise.resolve(
+            clipboardRef.current.duplicateOnCanvas(canvas, {
+              mode: enableViewportNavigation ? 'canvas' : 'notebook',
+              onModified: () => onCanvasModifiedRef.current?.({ commitHistory: true }),
+              onSelectionSynced: (obj) =>
+                onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
+            }),
+          ).finally(() => {
+            isSuppressingHistoryRef.current = false
           })
           return
         }
@@ -866,10 +1751,33 @@ export function FabricCanvasSurface({
         active
       ) {
         event.preventDefault()
-        canvas.remove(active)
-        canvas.discardActiveObject()
-        canvas.requestRenderAll()
+        isSuppressingHistoryRef.current = true
+        try {
+          if (
+            active.type === 'activeselection' &&
+            typeof active.getObjects === 'function'
+          ) {
+            const members = active.getObjects().slice()
+            canvas.discardActiveObject()
+            for (const m of members) {
+              if (isDsaNode(m)) {
+                deleteDsaNodeAndConnectedEdges(canvas, m)
+              } else {
+                canvas.remove(m)
+              }
+            }
+          } else if (isDsaNode(active)) {
+            deleteDsaNodeAndConnectedEdges(canvas, active)
+          } else {
+            canvas.remove(active)
+          }
+          canvas.discardActiveObject()
+          canvas.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
         onSelectionChangeRef.current?.(null)
+        onCanvasModifiedRef.current?.({ commitHistory: true })
       }
     }
 
@@ -930,10 +1838,16 @@ export function FabricCanvasSurface({
       }
 
       const plainText = typeof active.text === 'string' ? active.text : ''
-      const cut = clipboardRef.current.cutFromCanvas(canvas, () => {
-        onSelectionChangeRef.current?.(null)
-        onCanvasModifiedRef.current?.()
-      })
+      isSuppressingHistoryRef.current = true
+      let cut = false
+      try {
+        cut = clipboardRef.current.cutFromCanvas(canvas, () => {
+          onSelectionChangeRef.current?.(null)
+          onCanvasModifiedRef.current?.({ commitHistory: true })
+        })
+      } finally {
+        isSuppressingHistoryRef.current = false
+      }
       if (!cut) {
         return
       }
@@ -973,11 +1887,16 @@ export function FabricCanvasSurface({
       if (internalPayload && clipboardRef.current) {
         event.preventDefault()
         onActivateSelectToolRef.current?.()
-        clipboardRef.current.pastePayload(canvas, internalPayload, {
-          mode,
-          onModified: () => onCanvasModifiedRef.current?.(),
-          onSelectionSynced: (obj) =>
-            onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
+        isSuppressingHistoryRef.current = true
+        Promise.resolve(
+          clipboardRef.current.pastePayload(canvas, internalPayload, {
+            mode,
+            onModified: () => onCanvasModifiedRef.current?.({ commitHistory: true }),
+            onSelectionSynced: (obj) =>
+              onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
+          }),
+        ).finally(() => {
+          isSuppressingHistoryRef.current = false
         })
         return
       }
@@ -1044,13 +1963,18 @@ export function FabricCanvasSurface({
           width,
         })
 
-        canvas.add(pastedObj)
-        pastedObj.setCoords?.()
-        canvas.setActiveObject(pastedObj)
-        canvas.requestRenderAll()
+        isSuppressingHistoryRef.current = true
+        try {
+          canvas.add(pastedObj)
+          pastedObj.setCoords?.()
+          canvas.setActiveObject(pastedObj)
+          canvas.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
         onActivateSelectToolRef.current?.()
         onSelectionChangeRef.current?.(getSelectedObjectSummary(pastedObj))
-        onCanvasModifiedRef.current?.()
+        onCanvasModifiedRef.current?.({ commitHistory: true })
 
         if (external.wasTruncated) {
           onClipboardNoticeRef.current?.({
@@ -1070,11 +1994,16 @@ export function FabricCanvasSurface({
       ) {
         event.preventDefault()
         onActivateSelectToolRef.current?.()
-        clipboardRef.current.pasteToCanvas(canvas, {
-          mode,
-          onModified: () => onCanvasModifiedRef.current?.(),
-          onSelectionSynced: (obj) =>
-            onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
+        isSuppressingHistoryRef.current = true
+        Promise.resolve(
+          clipboardRef.current.pasteToCanvas(canvas, {
+            mode,
+            onModified: () => onCanvasModifiedRef.current?.({ commitHistory: true }),
+            onSelectionSynced: (obj) =>
+              onSelectionChangeRef.current?.(getSelectedObjectSummary(obj)),
+          }),
+        ).finally(() => {
+          isSuppressingHistoryRef.current = false
         })
       }
     }
@@ -1100,10 +2029,20 @@ export function FabricCanvasSurface({
       if (active.isEditing && typeof active.exitEditing === 'function') {
         active.exitEditing()
       }
-      canvas.remove(active)
-      canvas.discardActiveObject()
-      canvas.requestRenderAll()
+      isSuppressingHistoryRef.current = true
+      try {
+        if (isDsaNode(active)) {
+          deleteDsaNodeAndConnectedEdges(canvas, active)
+        } else {
+          canvas.remove(active)
+        }
+        canvas.discardActiveObject()
+        canvas.requestRenderAll()
+      } finally {
+        isSuppressingHistoryRef.current = false
+      }
       onSelectionChangeRef.current?.(null)
+      onCanvasModifiedRef.current?.({ commitHistory: true })
     }
   }, [deleteSignal])
 
@@ -1124,7 +2063,7 @@ export function FabricCanvasSurface({
       }
       canvas.requestRenderAll()
       onSelectionChangeRef.current?.(getSelectedObjectSummary(active))
-      onCanvasModifiedRef.current?.()
+      onCanvasModifiedRef.current?.({ commitHistory: true })
     }
   }, [selectedStyleUpdate])
 
@@ -1181,6 +2120,7 @@ export function FabricCanvasSurface({
       onDrop={handleDrop}
       className={[
         'relative h-full w-full overflow-hidden',
+        activeTool ? 'touch-none' : '',
         isDragOver ? 'ring-2 ring-inset ring-[var(--color-accent-primary)]' : '',
         className,
       ]

@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { createInternalClipboard } from '../../canvas/clipboard/clipboardManager.js'
+import { createUnifiedHistoryCoordinator } from '../../canvas/history/unifiedHistoryCoordinator.js'
+import { DEFAULT_SNAPPING_SETTINGS } from '../../canvas/tools/advancedSelection.js'
+import { isEditableEventTarget } from '../../canvas/tools/selectionHelper.js'
 import {
   DEFAULT_BLOCK_SETTINGS,
   DEFAULT_STICKY_SETTINGS,
@@ -10,6 +13,8 @@ import {
   isDrawingTool,
 } from '../../canvas/tools/brushPresets.js'
 import { DEFAULT_ERASER_WIDTH } from '../../canvas/tools/eraserAdapter.js'
+import { DEFAULT_STYLUS_SETTINGS } from '../../canvas/tools/stylusHelper.js'
+import { computePdfFitZoom } from '../../canvas/pdf/pdfValidation.js'
 import { IMAGE_FILE_ACCEPT } from '../../canvas/tools/imageHelper.js'
 import { DEFAULT_SHAPE_SETTINGS } from '../../canvas/tools/shapeBuilder.js'
 import { boardService } from '../../services/boardService.js'
@@ -32,13 +37,27 @@ import {
   renamePageInList,
   updatePageInList,
 } from '../../utils/pageManager.js'
+import {
+  enterBrowserFullscreen,
+  exitBrowserFullscreen,
+  getPresentationBackdropColor,
+  isPresentationShortcut,
+} from '../../utils/presentationHelper.js'
 import { DeletePageDialog } from '../pages/DeletePageDialog.jsx'
+import { PdfModeBar } from '../pdf/PdfModeBar.jsx'
+
+const CodeBlockModal = lazy(() =>
+  import('./CodeBlockModal.jsx').then((m) => ({ default: m.CodeBlockModal })),
+)
+import { PdfWorkspace } from '../pdf/PdfWorkspace.jsx'
 import { PropertiesPanel } from '../properties/PropertiesPanel.jsx'
 import { DrawingToolbar } from '../toolbar/DrawingToolbar.jsx'
 import { EditorCanvas } from './EditorCanvas.jsx'
 import { EditorHeader } from './EditorHeader.jsx'
 import { EditorLayout } from './EditorLayout.jsx'
 import { EditorStatusBar } from './EditorStatusBar.jsx'
+import { LaserPointerOverlay } from './LaserPointerOverlay.jsx'
+import { PresentationOverlay } from './PresentationOverlay.jsx'
 import { UnsavedChangesDialog } from './UnsavedChangesDialog.jsx'
 
 const MAX_RECENT_COLORS = 8
@@ -65,11 +84,15 @@ function createInitialToolSettings(bgColor) {
 export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   const { board } = initialBoardData
   const mode = board.mode
+  const isPdfBoard = mode === BOARD_MODES.PDF
   const isPagedNotebook = isPagedNotebookMode(mode)
+  const isMultiPage = isPagedNotebook || isPdfBoard
   const initialBg =
-    isPagedNotebook
-      ? (initialBoardData.pages?.[0]?.backgroundColor ?? '#151515')
-      : (initialBoardData.canvasState?.backgroundColor ?? '#151515')
+    isPdfBoard
+      ? '#FFFFFF'
+      : isPagedNotebook
+        ? (initialBoardData.pages?.[0]?.backgroundColor ?? '#151515')
+        : (initialBoardData.canvasState?.backgroundColor ?? '#151515')
   const initialAdaptive = getAdaptiveToolDefaults(initialBg)
 
   const [title, setTitle] = useState(board.name)
@@ -154,11 +177,55 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   const [isSwitchingPage, setIsSwitchingPage] = useState(false)
   const [pendingDeletePageId, setPendingDeletePageId] = useState(null)
 
+  // PDF Workspace state
+  const [pdfDoc, setPdfDoc] = useState(null)
+  const [pdfMode, setPdfMode] = useState('read')
+  const [pdfFitMode, setPdfFitMode] = useState('fit-page')
+  const [pdfZoom, setPdfZoom] = useState(1.15)
+  const [pdfWorkspaceSize, setPdfWorkspaceSize] = useState({ width: 0, height: 0 })
+  const [hasSelectableText, setHasSelectableText] = useState(true)
+  const [pdfSearchQuery, setPdfSearchQuery] = useState('')
+  const [pdfSearchResults, setPdfSearchResults] = useState({
+    matches: [],
+    totalMatches: 0,
+  })
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0)
+  const [pdfEditTool, setPdfEditTool] = useState('insert-text')
+  const [pdfEditFontSize, setPdfEditFontSize] = useState(14)
+  const [pdfEditColor, setPdfEditColor] = useState('#171717')
+  const [pendingReplaceDraft, setPendingReplaceDraft] = useState(null)
+  const pdfSearchInputRef = useRef(null)
+
+  // Classroom Presentation Mode state
+  const [isPresentationMode, setIsPresentationMode] = useState(false)
+  const [isLaserActive, setIsLaserActive] = useState(false)
+  const [presentationBg, setPresentationBg] = useState('default')
+  const [codeBlockModalData, setCodeBlockModalData] = useState(null)
+  const [stylusSettings, setStylusSettings] = useState(DEFAULT_STYLUS_SETTINGS)
+  const [snappingSettings, setSnappingSettings] = useState(DEFAULT_SNAPPING_SETTINGS)
+  const [stylusTelemetry, setStylusTelemetry] = useState({
+    pointerType: 'mouse',
+    hasPressure: false,
+    lastPressure: null,
+    tiltX: 0,
+    tiltY: 0,
+  })
+  const savedPdfViewRef = useRef(null)
+  const wasBrowserFullscreenRef = useRef(false)
+
   const canvasApiRef = useRef(null)
   const imageInputRef = useRef(null)
   const workspaceSizeRef = useRef({ width: 0, height: 0 })
   const saveControllerRef = useRef(null)
   const hasInitializedCanvasOnceRef = useRef(false)
+  const [historyManager] = useState(() => createUnifiedHistoryCoordinator())
+  const isApplyingHistoryRef = useRef(false)
+  const [historyStatus, setHistoryStatus] = useState({
+    canUndo: false,
+    canRedo: false,
+  })
+  const undoRef = useRef(null)
+  const redoRef = useRef(null)
 
   const activePage =
     pages.find((page) => page.id === activePageId) ?? pages[0]
@@ -208,7 +275,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       const s = latestStateRef.current
       const canvasData = canvasApiRef.current?.getSnapshot() ?? null
 
-      if (isPagedNotebookMode(s.mode)) {
+      if (isPagedNotebookMode(s.mode) || s.mode === BOARD_MODES.PDF) {
         const updatedPages = updatePageInList(s.pages, s.activePageId, {
           canvasData,
         })
@@ -268,19 +335,158 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     }
   }, [saveStatus.status])
 
-  // Ctrl+S / Cmd+S manual save shortcut
+  // Load PDF.js document when opening a PDF Workspace board
+  useEffect(() => {
+    if (!isPdfBoard || !initialBoardData.pdfDocument?.pdfBlob) {
+      return undefined
+    }
+    let active = true
+    let loaded = null
+    import('../../canvas/pdf/pdfEngine.js')
+      .then(({ loadPdfDocument }) =>
+        loadPdfDocument(initialBoardData.pdfDocument.pdfBlob),
+      )
+      .then((res) => {
+        loaded = res.pdfDoc
+        if (active) {
+          setPdfDoc(res.pdfDoc)
+        } else {
+          res.pdfDoc.cleanup?.().catch(() => {})
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setClipboardNotice({
+            type: 'error',
+            message: err?.message || 'Failed to load PDF document.',
+          })
+        }
+      })
+
+    return () => {
+      active = false
+      if (loaded) {
+        loaded.cleanup?.().catch(() => {})
+      }
+    }
+  }, [isPdfBoard, initialBoardData.pdfDocument])
+
+  // Run PDF text search when query changes
+  useEffect(() => {
+    if (!isPdfBoard || !pdfDoc || !pdfSearchQuery.trim()) {
+      return undefined
+    }
+    let active = true
+    import('../../canvas/pdf/pdfEngine.js').then(({ searchPdfDocument }) =>
+      searchPdfDocument(pdfDoc, pdfSearchQuery).then((res) => {
+        if (active) {
+          setPdfSearchResults(res)
+          setActiveMatchIndex(0)
+        }
+      }),
+    )
+    return () => {
+      active = false
+    }
+  }, [isPdfBoard, pdfDoc, pdfSearchQuery])
+
+  // Ctrl+S / Cmd+S manual save shortcut & Ctrl+F PDF search shortcut
   useEffect(() => {
     const handleSaveShortcut = (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
         saveControllerRef.current?.saveNow(() => buildSnapshotRef.current?.())
+        return
+      }
+      if (
+        isPdfBoard &&
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === 'f'
+      ) {
+        event.preventDefault()
+        pdfSearchInputRef.current?.focus()
+        pdfSearchInputRef.current?.select()
+        return
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !isEditableEventTarget(event.target) &&
+        !canvasApiRef.current?.isEditingText?.()
+      ) {
+        const lowerKey = event.key.toLowerCase()
+        if (lowerKey === 'z' && !event.shiftKey) {
+          event.preventDefault()
+          undoRef.current?.()
+          return
+        }
+        if (lowerKey === 'y' || (lowerKey === 'z' && event.shiftKey)) {
+          event.preventDefault()
+          redoRef.current?.()
+          return
+        }
+      }
+      if (isPresentationShortcut(event)) {
+        const tag = event.target?.tagName?.toUpperCase?.() ?? ''
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          event.target?.isContentEditable
+        ) {
+          return
+        }
+        event.preventDefault()
+        if (isPresentationMode) {
+          setIsLaserActive(false)
+          setIsPresentationMode(false)
+          if (isPdfBoard && savedPdfViewRef.current) {
+            setPdfFitMode(savedPdfViewRef.current.fitMode)
+            setPdfZoom(savedPdfViewRef.current.zoom)
+            savedPdfViewRef.current = null
+          }
+          exitBrowserFullscreen()
+        } else {
+          if (isPdfBoard) {
+            savedPdfViewRef.current = { fitMode: pdfFitMode, zoom: pdfZoom }
+            setPdfFitMode('fit-page')
+          }
+          setIsPresentationMode(true)
+          enterBrowserFullscreen().then((entered) => {
+            wasBrowserFullscreenRef.current = entered
+          })
+        }
       }
     }
     window.addEventListener('keydown', handleSaveShortcut)
     return () => {
       window.removeEventListener('keydown', handleSaveShortcut)
     }
-  }, [])
+  }, [isPdfBoard, isPresentationMode, pdfFitMode, pdfZoom])
+
+  // Sync Presentation Mode if user exits browser fullscreen via Escape
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (
+        typeof document !== 'undefined' &&
+        !document.fullscreenElement &&
+        wasBrowserFullscreenRef.current
+      ) {
+        wasBrowserFullscreenRef.current = false
+        setIsLaserActive(false)
+        setIsPresentationMode(false)
+        if (isPdfBoard && savedPdfViewRef.current) {
+          setPdfFitMode(savedPdfViewRef.current.fitMode)
+          setPdfZoom(savedPdfViewRef.current.zoom)
+          savedPdfViewRef.current = null
+        }
+      }
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+    }
+  }, [isPdfBoard])
 
   function markDirty() {
     saveControllerRef.current?.markDirty()
@@ -301,6 +507,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       textSettings,
       stickySettings,
       blockSettings,
+      stylusSettings,
     }),
     [
       activeTool,
@@ -312,6 +519,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       textSettings,
       stickySettings,
       blockSettings,
+      stylusSettings,
     ],
   )
 
@@ -396,8 +604,138 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     markDirty()
   }
 
+  const historyScopeKey =
+    isPagedNotebook || isPdfBoard ? (activePage?.id ?? 'page-0') : 'infinite'
+
+  function buildHistoryEntry(overrides = {}) {
+    return {
+      canvasData:
+        'canvasData' in overrides
+          ? overrides.canvasData
+          : (canvasApiRef.current?.getSnapshot({ preserveSelection: true }) ??
+            null),
+      backgroundColor:
+        'backgroundColor' in overrides
+          ? overrides.backgroundColor
+          : canvasBgColor,
+      paperPattern:
+        'paperPattern' in overrides ? overrides.paperPattern : paperStyle,
+      orientation:
+        'orientation' in overrides ? overrides.orientation : paperOrientation,
+      editOperations:
+        'editOperations' in overrides
+          ? overrides.editOperations
+          : isPdfBoard
+            ? (activePage?.editOperations ?? [])
+            : null,
+    }
+  }
+
+  function handleCanvasModified(options = {}) {
+    markDirty()
+    const shouldCommit = options?.commitHistory !== false
+    if (!shouldCommit || isApplyingHistoryRef.current) {
+      return
+    }
+    const nextStatus = historyManager.recordCanvas(
+      historyScopeKey,
+      buildHistoryEntry(),
+      { useTimeline: isPagedNotebook },
+    )
+    setHistoryStatus({
+      canUndo: nextStatus.canUndo,
+      canRedo: nextStatus.canRedo,
+    })
+  }
+
+  async function applyHistoryTransition(direction) {
+    if (isApplyingHistoryRef.current || isSwitchingPage) {
+      return
+    }
+    const result =
+      direction === 'undo'
+        ? historyManager.undo(historyScopeKey, { useTimeline: isPagedNotebook })
+        : historyManager.redo(historyScopeKey, { useTimeline: isPagedNotebook })
+    if (!result) {
+      return
+    }
+
+    isApplyingHistoryRef.current = true
+    try {
+      const { canUndo, canRedo } = result
+
+      if (result.kind === 'page-structure') {
+        const restoredPages = result.pages
+        const targetPage =
+          restoredPages.find((p) => p.id === result.activePageId) ??
+          restoredPages[0]
+        setPages(restoredPages)
+        if (targetPage) {
+          setActivePageId(targetPage.id)
+          syncAdaptiveToolDefaults(targetPage.backgroundColor ?? '#FFFFFF')
+          await canvasApiRef.current?.loadSnapshot(targetPage.canvasData ?? null)
+        }
+        setHistoryStatus({ canUndo, canRedo })
+        markDirty()
+        return
+      }
+
+      const { state, scopeKey } = result
+      if (isPagedNotebook || isPdfBoard) {
+        const targetId = scopeKey || activePage.id
+        const targetPage =
+          pages.find((p) => p.id === targetId) ?? activePage
+        const nextBg = state.backgroundColor ?? targetPage.backgroundColor
+        setPages((prev) =>
+          updatePageInList(prev, targetId, {
+            canvasData: state.canvasData ?? null,
+            backgroundColor: nextBg,
+            paperPattern: state.paperPattern ?? targetPage.paperPattern,
+            orientation: state.orientation ?? targetPage.orientation,
+            ...(isPdfBoard
+              ? { editOperations: state.editOperations ?? [] }
+              : {}),
+          }),
+        )
+        if (targetId !== activePage.id) {
+          setActivePageId(targetId)
+        }
+        if (!isPdfBoard) {
+          syncAdaptiveToolDefaults(nextBg)
+        }
+      } else {
+        if (state.backgroundColor) {
+          setInfiniteBgColor(state.backgroundColor)
+          syncAdaptiveToolDefaults(state.backgroundColor)
+        }
+        if (state.paperPattern) {
+          setInfinitePattern(state.paperPattern)
+        }
+      }
+
+      await canvasApiRef.current?.loadSnapshot(state.canvasData ?? null)
+      setHistoryStatus({ canUndo, canRedo })
+      markDirty()
+    } finally {
+      isApplyingHistoryRef.current = false
+    }
+  }
+
+  function handleUndo() {
+    applyHistoryTransition('undo')
+  }
+
+  function handleRedo() {
+    applyHistoryTransition('redo')
+  }
+
+  useEffect(() => {
+    undoRef.current = handleUndo
+    redoRef.current = handleRedo
+  })
+
   function handleCanvasBgColorChange(nextColor) {
-    if (isPagedNotebook) {
+    if (isPagedNotebook || isPdfBoard) {
       setPages((prev) =>
         updatePageInList(prev, activePage.id, { backgroundColor: nextColor }),
       )
@@ -405,25 +743,52 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       setInfiniteBgColor(nextColor)
     }
     syncAdaptiveToolDefaults(nextColor)
+    const nextStatus = historyManager.recordCanvas(
+      historyScopeKey,
+      buildHistoryEntry({ backgroundColor: nextColor }),
+      { useTimeline: isPagedNotebook },
+    )
+    setHistoryStatus({
+      canUndo: nextStatus.canUndo,
+      canRedo: nextStatus.canRedo,
+    })
     markDirty()
   }
 
   function handlePaperStyleChange(nextStyle) {
-    if (isPagedNotebook) {
+    if (isPagedNotebook || isPdfBoard) {
       setPages((prev) =>
         updatePageInList(prev, activePage.id, { paperPattern: nextStyle }),
       )
     } else {
       setInfinitePattern(nextStyle)
     }
+    const nextStatus = historyManager.recordCanvas(
+      historyScopeKey,
+      buildHistoryEntry({ paperPattern: nextStyle }),
+      { useTimeline: isPagedNotebook },
+    )
+    setHistoryStatus({
+      canUndo: nextStatus.canUndo,
+      canRedo: nextStatus.canRedo,
+    })
     markDirty()
   }
 
   function handleOrientationChange(nextOrientation) {
-    if (isPagedNotebook) {
+    if (isPagedNotebook || isPdfBoard) {
       setPages((prev) =>
         updatePageInList(prev, activePage.id, { orientation: nextOrientation }),
       )
+      const nextStatus = historyManager.recordCanvas(
+        historyScopeKey,
+        buildHistoryEntry({ orientation: nextOrientation }),
+        { useTimeline: isPagedNotebook },
+      )
+      setHistoryStatus({
+        canUndo: nextStatus.canUndo,
+        canRedo: nextStatus.canRedo,
+      })
       markDirty()
     }
   }
@@ -441,17 +806,43 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       return
     }
 
-    if (isPagedNotebook) {
+    if (isPagedNotebook || isPdfBoard) {
       const currentPage =
         (latestStateRef.current?.pages ?? pages).find(
           (p) => p.id === (latestStateRef.current?.activePageId ?? activePageId),
         ) ?? activePage
       await api.loadSnapshot(currentPage?.canvasData ?? null)
+      historyManager.initScope(
+        currentPage?.id ?? historyScopeKey,
+        {
+          canvasData: currentPage?.canvasData ?? null,
+          backgroundColor: currentPage?.backgroundColor ?? '#FFFFFF',
+          paperPattern: currentPage?.paperPattern ?? 'lined',
+          orientation: currentPage?.orientation ?? 'portrait',
+          editOperations: isPdfBoard
+            ? (currentPage?.editOperations ?? [])
+            : null,
+        },
+      )
+      setHistoryStatus(
+        historyManager.getStatus(currentPage?.id ?? historyScopeKey, {
+          useTimeline: isPagedNotebook,
+        }),
+      )
     } else {
-      await api.loadSnapshot(initialBoardData.canvasState?.canvasData ?? null)
+      const initialData = initialBoardData.canvasState?.canvasData ?? null
+      await api.loadSnapshot(initialData)
       if (initialBoardData.canvasState?.viewportTransform) {
         api.setViewportTransform(initialBoardData.canvasState.viewportTransform)
       }
+      historyManager.initScope('infinite', {
+        canvasData: initialData,
+        backgroundColor: infiniteBgColor,
+        paperPattern: infinitePattern,
+        orientation: 'portrait',
+        editOperations: null,
+      })
+      setHistoryStatus(historyManager.getStatus('infinite'))
     }
     hasInitializedCanvasOnceRef.current = true
   }
@@ -481,24 +872,28 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   async function handleExportPdf() {
-    if (!isPagedNotebook || exportState.status === 'exporting') {
+    if ((!isPagedNotebook && !isPdfBoard) || exportState.status === 'exporting') {
       return
     }
 
-      setExportState({
-        status: 'exporting',
-        format: 'PDF',
-        progress: { current: 1, total: pages.length },
-        message: null,
-      })
+    setExportState({
+      status: 'exporting',
+      format: 'PDF',
+      progress: { current: 1, total: pages.length },
+      message: null,
+    })
 
-      try {
-        const { exportNotebookAsPdf } = await import(
-          '../../canvas/export/notebookPdfExporter.js'
+    try {
+      const liveCanvasSnapshot = canvasApiRef.current?.getSnapshot() ?? null
+
+      if (isPdfBoard) {
+        const { exportPdfWorkspace } = await import(
+          '../../canvas/export/pdfWorkspaceExporter.js'
         )
-        const liveCanvasSnapshot = canvasApiRef.current?.getSnapshot() ?? null
-        const result = await exportNotebookAsPdf({
-          boardName: title.trim() || 'Untitled Notebook',
+        const result = await exportPdfWorkspace({
+          boardName: title.trim() || 'Untitled PDF',
+          pdfBlob: initialBoardData.pdfDocument?.pdfBlob,
+          pdfDoc,
           pages,
           activePageId: activePage?.id,
           liveCanvasSnapshot,
@@ -510,25 +905,53 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
               message: null,
             }),
         })
-
         setExportState({
           status: 'success',
           format: 'PDF',
           progress: null,
-          message: `Exported ${result.pageCount}p PDF`,
+          message:
+            result.flattenedPagesCount > 0
+              ? `Exported ${result.pageCount}p (${result.flattenedPagesCount} flattened)`
+              : `Exported ${result.pageCount}p PDF`,
         })
-      } catch (error) {
-        setExportState({
-          status: 'error',
-          format: 'PDF',
-          progress: null,
-          message: error?.message || 'Failed to export Notebook as PDF.',
-        })
+        return
       }
+
+      const { exportNotebookAsPdf } = await import(
+        '../../canvas/export/notebookPdfExporter.js'
+      )
+      const result = await exportNotebookAsPdf({
+        boardName: title.trim() || 'Untitled Notebook',
+        pages,
+        activePageId: activePage?.id,
+        liveCanvasSnapshot,
+        onProgress: (progress) =>
+          setExportState({
+            status: 'exporting',
+            format: 'PDF',
+            progress,
+            message: null,
+          }),
+      })
+
+      setExportState({
+        status: 'success',
+        format: 'PDF',
+        progress: null,
+        message: `Exported ${result.pageCount}p PDF`,
+      })
+    } catch (error) {
+      setExportState({
+        status: 'error',
+        format: 'PDF',
+        progress: null,
+        message: error?.message || 'Failed to export PDF.',
+      })
+    }
   }
 
   async function handleExportPng() {
-    if (!isPagedNotebook || exportState.status === 'exporting') {
+    if ((!isPagedNotebook && !isPdfBoard) || exportState.status === 'exporting') {
       return
     }
 
@@ -540,10 +963,30 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     })
 
     try {
+      const liveCanvasSnapshot = canvasApiRef.current?.getSnapshot() ?? null
+
+      if (isPdfBoard) {
+        const { exportPdfPageAsPng } = await import(
+          '../../canvas/export/pdfWorkspaceExporter.js'
+        )
+        await exportPdfPageAsPng({
+          boardName: title.trim() || 'Untitled PDF',
+          page: activePage,
+          pdfDoc,
+          liveCanvasSnapshot,
+        })
+        setExportState({
+          status: 'success',
+          format: 'PNG',
+          progress: null,
+          message: 'PNG exported',
+        })
+        return
+      }
+
       const { exportNotebookPageAsPng } = await import(
         '../../canvas/export/notebookPngExporter.js'
       )
-      const liveCanvasSnapshot = canvasApiRef.current?.getSnapshot() ?? null
       await exportNotebookPageAsPng({
         boardName: title.trim() || 'Untitled Notebook',
         page: activePage,
@@ -612,7 +1055,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
 
   async function handleSelectPage(targetPageId) {
     if (
-      !isPagedNotebook ||
+      !isMultiPage ||
       isSwitchingPage ||
       !targetPageId ||
       targetPageId === activePage.id
@@ -630,11 +1073,128 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       const updated = captureCurrentPageSnapshot(pages)
       setPages(updated)
       setActivePageId(targetPageId)
-      syncAdaptiveToolDefaults(targetPage.backgroundColor)
+      if (!isPdfBoard) {
+        syncAdaptiveToolDefaults(targetPage.backgroundColor)
+      }
       await canvasApiRef.current?.loadSnapshot(targetPage.canvasData)
+      historyManager.initScope(targetPage.id, {
+        canvasData: targetPage.canvasData ?? null,
+        backgroundColor: targetPage.backgroundColor ?? '#FFFFFF',
+        paperPattern: targetPage.paperPattern ?? 'lined',
+        orientation: targetPage.orientation ?? 'portrait',
+        editOperations: isPdfBoard ? (targetPage.editOperations ?? []) : null,
+      })
+      const nextStatus = historyManager.getStatus(targetPage.id, {
+        useTimeline: isPagedNotebook,
+      })
+      setHistoryStatus({
+        canUndo: nextStatus.canUndo,
+        canRedo: nextStatus.canRedo,
+      })
       markDirty()
     } finally {
       setIsSwitchingPage(false)
+    }
+  }
+
+  function handlePdfEditOperationsChange(nextOps) {
+    setPages((prev) =>
+      updatePageInList(prev, activePage.id, { editOperations: nextOps }),
+    )
+    const nextStatus = historyManager.recordCanvas(
+      historyScopeKey,
+      buildHistoryEntry({ editOperations: nextOps }),
+      { useTimeline: false },
+    )
+    setHistoryStatus({
+      canUndo: nextStatus.canUndo,
+      canRedo: nextStatus.canRedo,
+    })
+    markDirty()
+  }
+
+  function handleCopySelectedPdfText() {
+    const selected = window.getSelection?.()?.toString() ?? ''
+    if (!selected) {
+      setClipboardNotice({
+        type: 'info',
+        message: 'Select text on the PDF page first, then copy.',
+      })
+      return
+    }
+    navigator.clipboard?.writeText?.(selected).then(
+      () => {
+        setClipboardNotice({
+          type: 'info',
+          message: 'Copied selected PDF text.',
+        })
+      },
+      () => {
+        setClipboardNotice({
+          type: 'info',
+          message: 'Press Ctrl+C / Cmd+C to copy the selected PDF text.',
+        })
+      },
+    )
+  }
+
+  function handleReplaceSelectedPdfText() {
+    const sel = window.getSelection?.()
+    const selectedText = sel?.toString()?.trim() ?? ''
+    if (!selectedText || sel.rangeCount === 0) {
+      setClipboardNotice({
+        type: 'info',
+        message: 'Select PDF text first, then click Replace Text.',
+      })
+      return
+    }
+    const range = sel.getRangeAt(0)
+    const rect = range.getBoundingClientRect()
+    const containerRect = document
+      .querySelector('[aria-label^="PDF "]')
+      ?.getBoundingClientRect()
+
+    const left = containerRect
+      ? Math.max(0, (rect.left - containerRect.left) / effectivePdfZoom)
+      : 40
+    const top = containerRect
+      ? Math.max(0, (rect.top - containerRect.top) / effectivePdfZoom)
+      : 40
+    const width = Math.max(40, rect.width / effectivePdfZoom)
+    const height = Math.max(16, rect.height / effectivePdfZoom)
+
+    setPendingReplaceDraft({
+      originalText: selectedText,
+      newText: selectedText,
+      left,
+      top,
+      width,
+      height,
+      fontSize: pdfEditFontSize,
+      color: pdfEditColor,
+      backgroundColor: '#FFFFFF',
+    })
+  }
+
+  function handlePdfSearchQueryChange(nextQuery) {
+    setPdfSearchQuery(nextQuery)
+    if (!nextQuery.trim()) {
+      setPdfSearchResults({ matches: [], totalMatches: 0 })
+      setActiveMatchIndex(0)
+    }
+  }
+
+  function handleNavigatePdfMatch(direction) {
+    const matches = pdfSearchResults.matches
+    if (!matches || matches.length === 0) return
+    const nextIdx =
+      direction === 'prev'
+        ? (activeMatchIndex - 1 + matches.length) % matches.length
+        : (activeMatchIndex + 1) % matches.length
+    setActiveMatchIndex(nextIdx)
+    const matchPage = pages.find((p) => p.pageIndex === matches[nextIdx].pageIndex)
+    if (matchPage && matchPage.id !== activePage?.id) {
+      handleSelectPage(matchPage.id)
     }
   }
 
@@ -665,6 +1225,21 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       setActivePageId(newPage.id)
       syncAdaptiveToolDefaults(newPage.backgroundColor)
       await canvasApiRef.current?.loadSnapshot(null)
+      historyManager.initScope(newPage.id, {
+        canvasData: null,
+        backgroundColor: newPage.backgroundColor,
+        paperPattern: newPage.paperPattern,
+        orientation: newPage.orientation,
+        editOperations: null,
+      })
+      const nextStatus = historyManager.recordPageStructure(
+        { pages: savedPages, activePageId: activePage.id },
+        { pages: nextPages, activePageId: newPage.id },
+      )
+      setHistoryStatus({
+        canUndo: nextStatus.canUndo,
+        canRedo: nextStatus.canRedo,
+      })
       markDirty()
     } finally {
       setIsSwitchingPage(false)
@@ -688,6 +1263,21 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
         setActivePageId(newPage.id)
         syncAdaptiveToolDefaults(newPage.backgroundColor)
         await canvasApiRef.current?.loadSnapshot(newPage.canvasData)
+        historyManager.initScope(newPage.id, {
+          canvasData: newPage.canvasData ?? null,
+          backgroundColor: newPage.backgroundColor,
+          paperPattern: newPage.paperPattern,
+          orientation: newPage.orientation,
+          editOperations: null,
+        })
+        const nextStatus = historyManager.recordPageStructure(
+          { pages: savedPages, activePageId: activePage.id },
+          { pages: nextPages, activePageId: newPage.id },
+        )
+        setHistoryStatus({
+          canUndo: nextStatus.canUndo,
+          canRedo: nextStatus.canRedo,
+        })
         markDirty()
       }
     } finally {
@@ -724,6 +1314,21 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
         setActivePageId(nextActiveId)
         syncAdaptiveToolDefaults(nextPage?.backgroundColor ?? '#FFFFFF')
         await canvasApiRef.current?.loadSnapshot(nextPage?.canvasData ?? null)
+        historyManager.initScope(nextActiveId, {
+          canvasData: nextPage?.canvasData ?? null,
+          backgroundColor: nextPage?.backgroundColor ?? '#FFFFFF',
+          paperPattern: nextPage?.paperPattern ?? 'lined',
+          orientation: nextPage?.orientation ?? 'portrait',
+          editOperations: null,
+        })
+        const nextStatus = historyManager.recordPageStructure(
+          { pages: savedPages, activePageId: activePage.id },
+          { pages: nextPages, activePageId: nextActiveId },
+        )
+        setHistoryStatus({
+          canUndo: nextStatus.canUndo,
+          canRedo: nextStatus.canRedo,
+        })
         markDirty()
       }
     } finally {
@@ -732,18 +1337,94 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   }
 
   function handleRenamePage(pageId, nextName) {
-    setPages((prev) => renamePageInList(prev, pageId, nextName))
+    const nextPages = renamePageInList(pages, pageId, nextName)
+    if (nextPages === pages) return
+    setPages(nextPages)
+    const nextStatus = historyManager.recordPageStructure(
+      { pages, activePageId: activePage.id },
+      { pages: nextPages, activePageId: activePage.id },
+    )
+    setHistoryStatus({
+      canUndo: nextStatus.canUndo,
+      canRedo: nextStatus.canRedo,
+    })
     markDirty()
   }
 
   function handleMovePage(direction) {
-    setPages((prev) => movePageInList(prev, activePage.id, direction))
+    const nextPages = movePageInList(pages, activePage.id, direction)
+    if (nextPages === pages) return
+    setPages(nextPages)
+    const nextStatus = historyManager.recordPageStructure(
+      { pages, activePageId: activePage.id },
+      { pages: nextPages, activePageId: activePage.id },
+    )
+    setHistoryStatus({
+      canUndo: nextStatus.canUndo,
+      canRedo: nextStatus.canRedo,
+    })
     markDirty()
   }
 
   const pendingDeletePage = pendingDeletePageId
     ? pages.find((p) => p.id === pendingDeletePageId)
     : null
+
+  const effectivePdfZoom =
+    isPdfBoard && pdfFitMode !== 'custom'
+      ? computePdfFitZoom({
+          pageWidth: activePage?.width,
+          pageHeight: activePage?.height,
+          workspaceWidth: pdfWorkspaceSize.width,
+          workspaceHeight: pdfWorkspaceSize.height,
+          fitMode: pdfFitMode,
+        })
+      : pdfZoom
+
+  const effectiveBrushSettings = useMemo(() => {
+    if (isLaserActive || (isPdfBoard && pdfMode !== 'annotate')) {
+      return { ...brushSettings, activeTool: null }
+    }
+    return brushSettings
+  }, [isLaserActive, isPdfBoard, pdfMode, brushSettings])
+
+  function enterPresentation() {
+    if (isPdfBoard) {
+      savedPdfViewRef.current = { fitMode: pdfFitMode, zoom: pdfZoom }
+      setPdfFitMode('fit-page')
+    }
+    setIsPresentationMode(true)
+    enterBrowserFullscreen().then((entered) => {
+      wasBrowserFullscreenRef.current = entered
+    })
+  }
+
+  function exitPresentation() {
+    setIsLaserActive(false)
+    setIsPresentationMode(false)
+    if (isPdfBoard && savedPdfViewRef.current) {
+      setPdfFitMode(savedPdfViewRef.current.fitMode)
+      setPdfZoom(savedPdfViewRef.current.zoom)
+      savedPdfViewRef.current = null
+    }
+    exitBrowserFullscreen()
+  }
+
+  function handleSelectDrawingTool(nextTool) {
+    setIsLaserActive(false)
+    if (isPdfBoard && nextTool) {
+      setPdfMode('annotate')
+    }
+    setActiveTool(nextTool)
+  }
+
+  function handlePdfModeChange(nextPdfMode) {
+    setIsLaserActive(false)
+    setPdfMode(nextPdfMode)
+    if (nextPdfMode === 'annotate' && !activeTool) {
+      setActiveTool('pen')
+    }
+  }
 
   async function handleImageFileChange(event) {
     const file = event.target.files?.[0]
@@ -765,135 +1446,398 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
         className="hidden"
       />
       <EditorLayout
+        presentationBackdropColor={
+          isPresentationMode
+            ? getPresentationBackdropColor(presentationBg)
+            : null
+        }
         header={
-          <EditorHeader
-            mode={mode}
-            title={title}
-            onTitleChange={handleTitleChange}
-            onBack={handleBack}
-            theme={theme}
-            onThemeChange={onThemeChange}
-            saveStatus={saveStatus}
-            onManualSave={handleManualSave}
-            exportState={exportState}
-            onExportPdf={handleExportPdf}
-            onExportPng={handleExportPng}
-            onExportSvg={handleExportSvg}
-            hasClipboard={hasClipboard}
-            onPaste={() => canvasApiRef.current?.pasteFromClipboard?.()}
-            isPropertiesOpen={isPropertiesOpen}
-            onToggleProperties={() => setIsPropertiesOpen((prev) => !prev)}
-          />
+          !isPresentationMode ? (
+            <EditorHeader
+              mode={mode}
+              title={title}
+              onTitleChange={handleTitleChange}
+              onBack={handleBack}
+              theme={theme}
+              onThemeChange={onThemeChange}
+              saveStatus={saveStatus}
+              onManualSave={handleManualSave}
+              exportState={exportState}
+              onExportPdf={handleExportPdf}
+              onExportPng={handleExportPng}
+              onExportSvg={handleExportSvg}
+              hasClipboard={hasClipboard}
+              onPaste={() => canvasApiRef.current?.pasteFromClipboard?.()}
+              canUndo={historyStatus.canUndo}
+              canRedo={historyStatus.canRedo}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onEnterPresentation={enterPresentation}
+              isPropertiesOpen={isPropertiesOpen}
+              onToggleProperties={() => setIsPropertiesOpen((prev) => !prev)}
+            />
+          ) : null
         }
         toolbar={
-          <DrawingToolbar
-            activeTool={activeTool}
-            onSelectTool={setActiveTool}
-            onInsertImage={() => imageInputRef.current?.click()}
-            mode={mode}
-          />
+          !isPresentationMode ? (
+            <DrawingToolbar
+              activeTool={
+                isPdfBoard && pdfMode !== 'annotate' ? null : activeTool
+              }
+              onSelectTool={handleSelectDrawingTool}
+              onInsertImage={() => {
+                if (isPdfBoard) {
+                  setPdfMode('annotate')
+                }
+                imageInputRef.current?.click()
+              }}
+              onOpenCodeBlock={() => {
+                if (isPdfBoard) {
+                  setPdfMode('annotate')
+                }
+                setCodeBlockModalData({ isEditing: false })
+              }}
+              mode={mode}
+            />
+          ) : null
         }
         canvas={
-          <EditorCanvas
-            mode={mode}
-            pageName={activePage?.name}
-            pageFormat={activePageFormat}
-            logicalWidth={activePage?.logicalWidth}
-            logicalHeight={activePage?.logicalHeight}
-            paperStyle={paperStyle}
-            paperOrientation={paperOrientation}
-            canvasBgColor={canvasBgColor}
-            brushSettings={brushSettings}
-            onSelectionChange={setSelectedObject}
-            deleteSignal={deleteSignal}
-            selectedStyleUpdate={selectedStyleUpdate}
-            viewportTransform={viewportTransform}
-            onViewportChange={handleViewportChange}
-            onCanvasReady={handleCanvasReady}
-            onCanvasModified={markDirty}
-            clipboard={clipboard}
-            onActivateSelectTool={() => setActiveTool('select')}
-            onClipboardNotice={setClipboardNotice}
-            onWorkspaceResize={(size) => {
-              workspaceSizeRef.current = size
-            }}
-          />
+          <>
+            {isPdfBoard ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                {!isPresentationMode && (
+                  <PdfModeBar
+                    pdfMode={pdfMode}
+                    onPdfModeChange={handlePdfModeChange}
+                    hasSelectableText={hasSelectableText}
+                    searchQuery={pdfSearchQuery}
+                    onSearchQueryChange={handlePdfSearchQueryChange}
+                    searchMatchesCount={pdfSearchResults.totalMatches}
+                    activeMatchIndex={activeMatchIndex}
+                    onPrevMatch={() => handleNavigatePdfMatch('prev')}
+                    onNextMatch={() => handleNavigatePdfMatch('next')}
+                    onClearSearch={() => handlePdfSearchQueryChange('')}
+                    searchInputRef={pdfSearchInputRef}
+                    onCopySelectedPdfText={handleCopySelectedPdfText}
+                    editTool={pdfEditTool}
+                    onEditToolChange={setPdfEditTool}
+                    editFontSize={pdfEditFontSize}
+                    onEditFontSizeChange={setPdfEditFontSize}
+                    editColor={pdfEditColor}
+                    onEditColorChange={setPdfEditColor}
+                    onReplaceSelectedText={handleReplaceSelectedPdfText}
+                    hasPageEdits={
+                      Array.isArray(activePage?.editOperations) &&
+                      activePage.editOperations.length > 0
+                    }
+                    onDiscardPageEdits={() => handlePdfEditOperationsChange([])}
+                  />
+                )}
+                <PdfWorkspace
+                  pdfDoc={pdfDoc}
+                  page={activePage}
+                  pdfZoom={effectivePdfZoom}
+                  pdfMode={pdfMode}
+                  editTool={pdfEditTool}
+                  editFontSize={pdfEditFontSize}
+                  editColor={pdfEditColor}
+                  searchMatchesOnPage={pdfSearchResults.matches.filter(
+                    (m) => m.pageIndex === (activePage?.pageIndex ?? 0),
+                  )}
+                  activeMatchOnPage={
+                    pdfSearchResults.matches[activeMatchIndex]?.pageIndex ===
+                    (activePage?.pageIndex ?? 0)
+                      ? pdfSearchResults.matches[activeMatchIndex]
+                      : null
+                  }
+                  onSelectableTextStatus={setHasSelectableText}
+                  onEditOperationsChange={handlePdfEditOperationsChange}
+                  onWorkspaceResize={setPdfWorkspaceSize}
+                  pendingReplaceDraft={pendingReplaceDraft}
+                  onCancelReplaceDraft={() => setPendingReplaceDraft(null)}
+                  onConfirmReplaceDraft={(draft) => {
+                    if (!draft.apply) {
+                      setPendingReplaceDraft(draft)
+                      return
+                    }
+                    const newOp = {
+                      id: `replace-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      type: 'replace-text',
+                      left: draft.left,
+                      top: draft.top,
+                      width: draft.width,
+                      height: draft.height,
+                      originalText: draft.originalText,
+                      newText: draft.newText,
+                      fontSize: draft.fontSize,
+                      color: draft.color,
+                      backgroundColor: draft.backgroundColor,
+                    }
+                    handlePdfEditOperationsChange([
+                      ...(activePage?.editOperations ?? []),
+                      newOp,
+                    ])
+                    setPendingReplaceDraft(null)
+                  }}
+                  brushSettings={effectiveBrushSettings}
+                  onSelectionChange={setSelectedObject}
+                  deleteSignal={deleteSignal}
+                  selectedStyleUpdate={selectedStyleUpdate}
+                  onCanvasReady={handleCanvasReady}
+                  onCanvasModified={handleCanvasModified}
+                  clipboard={clipboard}
+                  onActivateSelectTool={() => setActiveTool('select')}
+                  onClipboardNotice={setClipboardNotice}
+                  onStylusTelemetry={setStylusTelemetry}
+                  onEditCodeBlock={(summary) =>
+                    setCodeBlockModalData({ ...summary, isEditing: true })
+                  }
+                  snappingSettings={snappingSettings}
+                />
+              </div>
+            ) : (
+              <EditorCanvas
+                mode={mode}
+                pageName={activePage?.name}
+                pageFormat={activePageFormat}
+                logicalWidth={activePage?.logicalWidth}
+                logicalHeight={activePage?.logicalHeight}
+                paperStyle={paperStyle}
+                paperOrientation={paperOrientation}
+                canvasBgColor={canvasBgColor}
+                brushSettings={effectiveBrushSettings}
+                onSelectionChange={setSelectedObject}
+                deleteSignal={deleteSignal}
+                selectedStyleUpdate={selectedStyleUpdate}
+                viewportTransform={viewportTransform}
+                onViewportChange={handleViewportChange}
+                onCanvasReady={handleCanvasReady}
+                onCanvasModified={handleCanvasModified}
+                clipboard={clipboard}
+                onActivateSelectTool={() => setActiveTool('select')}
+                onClipboardNotice={setClipboardNotice}
+                onStylusTelemetry={setStylusTelemetry}
+                onEditCodeBlock={(summary) =>
+                  setCodeBlockModalData({ ...summary, isEditing: true })
+                }
+                snappingSettings={snappingSettings}
+                onWorkspaceResize={(size) => {
+                  workspaceSizeRef.current = size
+                }}
+              />
+            )}
+            <LaserPointerOverlay active={isPresentationMode && isLaserActive} />
+          </>
         }
         properties={
-          <PropertiesPanel
-            isOpen={isPropertiesOpen}
-            onClose={() => setIsPropertiesOpen(false)}
-            mode={mode}
-            activeTool={activeTool}
-            penColor={currentSettings.color}
-            onPenColorChange={handleColorChange}
-            penThickness={currentSettings.thickness}
-            onPenThicknessChange={(thickness) =>
-              updateActiveToolSetting({ thickness })
-            }
-            penOpacity={currentSettings.opacity}
-            onPenOpacityChange={(opacity) =>
-              updateActiveToolSetting({ opacity })
-            }
-            shapeSettings={shapeSettings}
-            onShapeSettingsChange={handleShapeSettingsChange}
-            textSettings={textSettings}
-            onTextSettingsChange={(patch) => {
-              if (patch.textColor) {
-                customizedColorsRef.current.text = true
+          !isPresentationMode && (!isPdfBoard || pdfMode === 'annotate') ? (
+            <PropertiesPanel
+              isOpen={isPropertiesOpen}
+              onClose={() => setIsPropertiesOpen(false)}
+              mode={mode}
+              activeTool={activeTool}
+              penColor={currentSettings.color}
+              onPenColorChange={handleColorChange}
+              penThickness={currentSettings.thickness}
+              onPenThicknessChange={(thickness) =>
+                updateActiveToolSetting({ thickness })
               }
-              setTextSettings((prev) => ({ ...prev, ...patch }))
-            }}
-            stickySettings={stickySettings}
-            onStickySettingsChange={(patch) =>
-              setStickySettings((prev) => ({ ...prev, ...patch }))
-            }
-            blockSettings={blockSettings}
-            onBlockSettingsChange={(patch) =>
-              setBlockSettings((prev) => ({ ...prev, ...patch }))
-            }
-            recentColors={recentColors}
-            eraserWidth={eraserWidth}
-            onEraserWidthChange={setEraserWidth}
-            selectedObject={selectedObject}
-            onDeleteSelected={() => setDeleteSignal((n) => n + 1)}
-            onCopySelected={() => canvasApiRef.current?.copySelected?.()}
-            onCutSelected={() => canvasApiRef.current?.cutSelected?.()}
-            onDuplicateSelected={() =>
-              canvasApiRef.current?.duplicateSelected?.()
-            }
-            onUpdateSelectedAppearance={handleUpdateSelectedAppearance}
-            canvasBgColor={canvasBgColor}
-            onCanvasBgColorChange={handleCanvasBgColorChange}
-            paperStyle={paperStyle}
-            onPaperStyleChange={handlePaperStyleChange}
-            paperOrientation={paperOrientation}
-            onPaperOrientationChange={handleOrientationChange}
-            pageFormat={activePageFormat}
-            logicalWidth={activePage?.logicalWidth}
-            logicalHeight={activePage?.logicalHeight}
-          />
+              penOpacity={currentSettings.opacity}
+              onPenOpacityChange={(opacity) =>
+                updateActiveToolSetting({ opacity })
+              }
+              stylusSettings={stylusSettings}
+              stylusTelemetry={stylusTelemetry}
+              onStylusSettingsChange={(patch) =>
+                setStylusSettings((prev) => ({ ...prev, ...patch }))
+              }
+              shapeSettings={shapeSettings}
+              onShapeSettingsChange={handleShapeSettingsChange}
+              textSettings={textSettings}
+              onTextSettingsChange={(patch) => {
+                if (patch.textColor) {
+                  customizedColorsRef.current.text = true
+                }
+                setTextSettings((prev) => ({ ...prev, ...patch }))
+              }}
+              stickySettings={stickySettings}
+              onStickySettingsChange={(patch) =>
+                setStickySettings((prev) => ({ ...prev, ...patch }))
+              }
+              blockSettings={blockSettings}
+              onBlockSettingsChange={(patch) =>
+                setBlockSettings((prev) => ({ ...prev, ...patch }))
+              }
+              recentColors={recentColors}
+              eraserWidth={eraserWidth}
+              onEraserWidthChange={setEraserWidth}
+              selectedObject={selectedObject}
+              onDeleteSelected={() => setDeleteSignal((n) => n + 1)}
+              onCopySelected={() => canvasApiRef.current?.copySelected?.()}
+              onCutSelected={() => canvasApiRef.current?.cutSelected?.()}
+              onDuplicateSelected={() =>
+                canvasApiRef.current?.duplicateSelected?.()
+              }
+              onUpdateSelectedAppearance={handleUpdateSelectedAppearance}
+              onEditCodeBlock={(summary) =>
+                setCodeBlockModalData({ ...summary, isEditing: true })
+              }
+              onRunDsaAction={(action, payload) =>
+                canvasApiRef.current?.runDsaAction?.(action, payload)
+              }
+              onGroupSelected={() => canvasApiRef.current?.groupSelected?.()}
+              onUngroupSelected={() => canvasApiRef.current?.ungroupSelected?.()}
+              onAlignSelected={(alignment) =>
+                canvasApiRef.current?.alignSelected?.(alignment)
+              }
+              onApplyBulkOpacity={(val) =>
+                canvasApiRef.current?.applyBulkOpacity?.(val)
+              }
+              snappingSettings={snappingSettings}
+              onSnappingSettingsChange={(patch) =>
+                setSnappingSettings((prev) => ({ ...prev, ...patch }))
+              }
+              canvasBgColor={canvasBgColor}
+              onCanvasBgColorChange={handleCanvasBgColorChange}
+              paperStyle={paperStyle}
+              onPaperStyleChange={handlePaperStyleChange}
+              paperOrientation={paperOrientation}
+              onPaperOrientationChange={handleOrientationChange}
+              pageFormat={activePageFormat}
+              logicalWidth={activePage?.logicalWidth}
+              logicalHeight={activePage?.logicalHeight}
+            />
+          ) : null
         }
         statusBar={
-          <EditorStatusBar
-            mode={mode}
-            activeTool={activeTool}
-            pages={pages}
-            activePageId={activePage?.id}
-            isSwitchingPage={isSwitchingPage}
-            onSelectPage={handleSelectPage}
-            onAddPage={handleAddPage}
-            onDuplicatePage={handleDuplicatePage}
-            onRequestDeletePage={() => setPendingDeletePageId(activePage?.id)}
-            onRenamePage={handleRenamePage}
-            onMovePage={handleMovePage}
-            zoom={viewportTransform.zoom}
-            onZoomIn={() => canvasApiRef.current?.zoomIn?.()}
-            onZoomOut={() => canvasApiRef.current?.zoomOut?.()}
-            onFitToContent={() => canvasApiRef.current?.fitToContent?.()}
-          />
+          !isPresentationMode ? (
+            <EditorStatusBar
+              mode={mode}
+              pdfMode={pdfMode}
+              pdfDoc={pdfDoc}
+              pdfFitMode={pdfFitMode}
+              onPdfFitModeChange={(nextFit) => setPdfFitMode(nextFit)}
+              activeTool={
+                isPdfBoard && pdfMode !== 'annotate' ? null : activeTool
+              }
+              pages={pages}
+              activePageId={activePage?.id}
+              isSwitchingPage={isSwitchingPage}
+              onSelectPage={handleSelectPage}
+              onAddPage={handleAddPage}
+              onDuplicatePage={handleDuplicatePage}
+              onRequestDeletePage={() => setPendingDeletePageId(activePage?.id)}
+              onRenamePage={handleRenamePage}
+              onMovePage={handleMovePage}
+              zoom={isPdfBoard ? effectivePdfZoom : viewportTransform.zoom}
+              onZoomIn={() => {
+                if (isPdfBoard) {
+                  setPdfFitMode('custom')
+                  setPdfZoom(
+                    Math.min(3, Number((effectivePdfZoom + 0.15).toFixed(2))),
+                  )
+                } else {
+                  canvasApiRef.current?.zoomIn?.()
+                }
+              }}
+              onZoomOut={() => {
+                if (isPdfBoard) {
+                  setPdfFitMode('custom')
+                  setPdfZoom(
+                    Math.max(0.35, Number((effectivePdfZoom - 0.15).toFixed(2))),
+                  )
+                } else {
+                  canvasApiRef.current?.zoomOut?.()
+                }
+              }}
+              onFitToContent={() => canvasApiRef.current?.fitToContent?.()}
+            />
+          ) : null
         }
       />
+
+      {isPresentationMode && (
+        <PresentationOverlay
+          mode={mode}
+          pdfMode={pdfMode}
+          onPdfModeChange={handlePdfModeChange}
+          pdfFitMode={pdfFitMode}
+          onPdfFitModeChange={(nextFit) => setPdfFitMode(nextFit)}
+          activeTool={activeTool}
+          isLaserActive={isLaserActive}
+          onSelectTool={handleSelectDrawingTool}
+          onToggleLaser={() => setIsLaserActive((prev) => !prev)}
+          canUndo={historyStatus.canUndo}
+          canRedo={historyStatus.canRedo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onInsertImage={() => {
+            setIsLaserActive(false)
+            if (isPdfBoard) {
+              setPdfMode('annotate')
+            }
+            imageInputRef.current?.click()
+          }}
+          onOpenCodeBlock={() => {
+            setIsLaserActive(false)
+            if (isPdfBoard) {
+              setPdfMode('annotate')
+            }
+            setCodeBlockModalData({ isEditing: false })
+          }}
+          penColor={currentSettings.color}
+          onPenColorChange={handleColorChange}
+          penThickness={currentSettings.thickness}
+          onPenThicknessChange={(thickness) =>
+            updateActiveToolSetting({ thickness })
+          }
+          penOpacity={currentSettings.opacity}
+          onPenOpacityChange={(opacity) =>
+            updateActiveToolSetting({ opacity })
+          }
+          eraserWidth={eraserWidth}
+          onEraserWidthChange={setEraserWidth}
+          textSettings={textSettings}
+          onTextSettingsChange={(patch) => {
+            if (patch.textColor) {
+              customizedColorsRef.current.text = true
+            }
+            setTextSettings((prev) => ({ ...prev, ...patch }))
+          }}
+          pages={pages}
+          activePageId={activePage?.id}
+          isSwitchingPage={isSwitchingPage}
+          onSelectPage={handleSelectPage}
+          onAddPage={handleAddPage}
+          onDuplicatePage={handleDuplicatePage}
+          zoom={isPdfBoard ? effectivePdfZoom : viewportTransform.zoom}
+          onZoomIn={() => {
+            if (isPdfBoard) {
+              setPdfFitMode('custom')
+              setPdfZoom(
+                Math.min(3, Number((effectivePdfZoom + 0.15).toFixed(2))),
+              )
+            } else {
+              canvasApiRef.current?.zoomIn?.()
+            }
+          }}
+          onZoomOut={() => {
+            if (isPdfBoard) {
+              setPdfFitMode('custom')
+              setPdfZoom(
+                Math.max(0.35, Number((effectivePdfZoom - 0.15).toFixed(2))),
+              )
+            } else {
+              canvasApiRef.current?.zoomOut?.()
+            }
+          }}
+          onFitToContent={() => canvasApiRef.current?.fitToContent?.()}
+          onResetZoom={() => canvasApiRef.current?.setViewportTransform?.([1, 0, 0, 1, 0, 0])}
+          presentationBg={presentationBg}
+          onPresentationBgChange={setPresentationBg}
+          onExitPresentation={exitPresentation}
+        />
+      )}
 
       {pendingDeletePage && (
         <DeletePageDialog
@@ -901,6 +1845,22 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
           onConfirm={handleConfirmDeletePage}
           onCancel={() => setPendingDeletePageId(null)}
         />
+      )}
+
+      {codeBlockModalData && (
+        <Suspense fallback={null}>
+          <CodeBlockModal
+            initialData={codeBlockModalData}
+            onSave={async (data) => {
+              const replaceActive = Boolean(codeBlockModalData.isEditing)
+              setCodeBlockModalData(null)
+              await canvasApiRef.current?.insertOrUpdateCodeBlock?.(data, {
+                replaceActive,
+              })
+            }}
+            onClose={() => setCodeBlockModalData(null)}
+          />
+        </Suspense>
       )}
 
       {showUnsavedDialog && (

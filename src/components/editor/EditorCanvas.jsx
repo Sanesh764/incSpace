@@ -25,6 +25,9 @@ export function EditorCanvas({
   clipboard,
   onActivateSelectTool,
   onClipboardNotice,
+  onStylusTelemetry,
+  onEditCodeBlock,
+  snappingSettings,
   onWorkspaceResize,
 }) {
   if (isPagedNotebookMode(mode)) {
@@ -46,6 +49,9 @@ export function EditorCanvas({
         clipboard={clipboard}
         onActivateSelectTool={onActivateSelectTool}
         onClipboardNotice={onClipboardNotice}
+        onStylusTelemetry={onStylusTelemetry}
+        onEditCodeBlock={onEditCodeBlock}
+        snappingSettings={snappingSettings}
         onWorkspaceResize={onWorkspaceResize}
       />
     )
@@ -66,6 +72,9 @@ export function EditorCanvas({
       clipboard={clipboard}
       onActivateSelectTool={onActivateSelectTool}
       onClipboardNotice={onClipboardNotice}
+      onStylusTelemetry={onStylusTelemetry}
+      onEditCodeBlock={onEditCodeBlock}
+      snappingSettings={snappingSettings}
     />
   )
 }

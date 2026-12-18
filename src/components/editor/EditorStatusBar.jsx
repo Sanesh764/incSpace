@@ -9,6 +9,10 @@ import { DRAWING_TOOLS } from '../toolbar/drawingTools.js'
  */
 export function EditorStatusBar({
   mode,
+  pdfMode = 'read',
+  pdfDoc = null,
+  pdfFitMode = 'fit-page',
+  onPdfFitModeChange,
   activeTool,
   pages,
   activePageId,
@@ -24,8 +28,14 @@ export function EditorStatusBar({
   onZoomOut,
   onFitToContent,
 }) {
-  const toolLabel =
-    DRAWING_TOOLS.find((tool) => tool.id === activeTool)?.label ?? 'Off (View)'
+  const isPdfBoard = mode === BOARD_MODES.PDF
+  const toolLabel = isPdfBoard
+    ? pdfMode === 'annotate'
+      ? DRAWING_TOOLS.find((tool) => tool.id === activeTool)?.label ?? 'Annotate'
+      : pdfMode === 'edit'
+        ? 'Edit PDF'
+        : 'Read & Select'
+    : DRAWING_TOOLS.find((tool) => tool.id === activeTool)?.label ?? 'Off (View)'
 
   const zoomPercent = formatZoomPercent(zoom)
   const atMinZoom = zoom <= MIN_ZOOM + 0.001
@@ -42,9 +52,10 @@ export function EditorStatusBar({
       </div>
 
       {/* Center: Mode-specific navigation controls */}
-      {isPagedNotebookMode(mode) ? (
+      {isPagedNotebookMode(mode) || isPdfBoard ? (
         <PageNavigationBar
           boardMode={mode}
+          pdfDoc={pdfDoc}
           pages={pages}
           activePageId={activePageId}
           isSwitching={isSwitchingPage}
@@ -107,16 +118,70 @@ export function EditorStatusBar({
         </div>
       )}
 
-      {/* Right: Subtle mode label */}
-      <span className="hidden shrink-0 text-[11px] text-[var(--color-text-muted)] lg:inline">
-        {mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
-          ? 'Full Screen Pages'
-          : isPagedNotebookMode(mode)
-            ? pages?.find((p) => p.id === activePageId)?.format === 'fullscreen'
-              ? 'Full Screen Page'
-              : 'A4 Notebook'
-            : 'Infinite Canvas'}
-      </span>
+      {/* Right: PDF zoom + Fit Page / Fit Width controls or subtle mode label */}
+      {isPdfBoard ? (
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onPdfFitModeChange?.('fit-page')}
+            aria-pressed={pdfFitMode === 'fit-page'}
+            title="Fit entire page in view"
+            className={[
+              'hidden h-7 items-center rounded-[var(--radius-sm)] border px-2 text-[11px] font-medium transition-colors sm:inline-flex',
+              pdfFitMode === 'fit-page'
+                ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]'
+                : 'border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]',
+            ].join(' ')}
+          >
+            Fit Page
+          </button>
+          <button
+            type="button"
+            onClick={() => onPdfFitModeChange?.('fit-width')}
+            aria-pressed={pdfFitMode === 'fit-width'}
+            title="Fit page width"
+            className={[
+              'hidden h-7 items-center rounded-[var(--radius-sm)] border px-2 text-[11px] font-medium transition-colors md:inline-flex',
+              pdfFitMode === 'fit-width'
+                ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]'
+                : 'border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]',
+            ].join(' ')}
+          >
+            Fit Width
+          </button>
+          <button
+            type="button"
+            disabled={zoom <= 0.36}
+            onClick={onZoomOut}
+            aria-label="Zoom out PDF"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] disabled:opacity-40"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <span className="min-w-[2.75rem] text-center font-mono text-[11px] font-medium text-[var(--color-text-secondary)] tabular-nums">
+            {zoomPercent}%
+          </span>
+          <button
+            type="button"
+            disabled={zoom >= 2.99}
+            onClick={onZoomIn}
+            aria-label="Zoom in PDF"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] disabled:opacity-40"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : (
+        <span className="hidden shrink-0 text-[11px] text-[var(--color-text-muted)] lg:inline">
+          {mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+            ? 'Full Screen Pages'
+            : isPagedNotebookMode(mode)
+              ? pages?.find((p) => p.id === activePageId)?.format === 'fullscreen'
+                ? 'Full Screen Page'
+                : 'A4 Notebook'
+              : 'Infinite Canvas'}
+        </span>
+      )}
     </footer>
   )
 }

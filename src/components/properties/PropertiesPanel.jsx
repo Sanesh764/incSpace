@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { isShapeTool } from '../../canvas/tools/shapeBuilder.js'
 import { BlockProperties } from './BlockProperties.jsx'
 import { CanvasProperties } from './CanvasProperties.jsx'
+import { DsaProperties } from './DsaProperties.jsx'
 import { EraserProperties } from './EraserProperties.jsx'
 import { ObjectProperties } from './ObjectProperties.jsx'
 import { PenProperties } from './PenProperties.jsx'
@@ -23,6 +24,9 @@ export function PropertiesPanel({
   onPenThicknessChange,
   penOpacity,
   onPenOpacityChange,
+  stylusSettings,
+  stylusTelemetry,
+  onStylusSettingsChange,
   shapeSettings,
   onShapeSettingsChange,
   textSettings,
@@ -40,6 +44,14 @@ export function PropertiesPanel({
   onCutSelected,
   onDuplicateSelected,
   onUpdateSelectedAppearance,
+  onEditCodeBlock,
+  onRunDsaAction,
+  onGroupSelected,
+  onUngroupSelected,
+  onAlignSelected,
+  onApplyBulkOpacity,
+  snappingSettings,
+  onSnappingSettingsChange,
   canvasBgColor,
   onCanvasBgColorChange,
   paperStyle,
@@ -87,6 +99,14 @@ export function PropertiesPanel({
               eraserWidth={eraserWidth}
               onEraserWidthChange={onEraserWidthChange}
             />
+          ) : activeTool?.startsWith('dsa-') ||
+            selectedObject?.type === 'dsa-node' ||
+            selectedObject?.type === 'dsa-edge' ? (
+            <DsaProperties
+              activeTool={activeTool}
+              selectedObject={selectedObject}
+              onRunDsaAction={onRunDsaAction}
+            />
           ) : activeTool === 'select' ? (
             <ObjectProperties
               selectedObject={selectedObject}
@@ -95,6 +115,11 @@ export function PropertiesPanel({
               onCutSelected={onCutSelected}
               onDuplicateSelected={onDuplicateSelected}
               onUpdateAppearance={onUpdateSelectedAppearance}
+              onEditCodeBlock={onEditCodeBlock}
+              onGroupSelected={onGroupSelected}
+              onUngroupSelected={onUngroupSelected}
+              onAlignSelected={onAlignSelected}
+              onApplyBulkOpacity={onApplyBulkOpacity}
             />
           ) : isShapeTool(activeTool) ? (
             <ShapeProperties
@@ -128,6 +153,9 @@ export function PropertiesPanel({
               onColorChange={onPenColorChange}
               onThicknessChange={onPenThicknessChange}
               onOpacityChange={onPenOpacityChange}
+              stylusSettings={stylusSettings}
+              stylusTelemetry={stylusTelemetry}
+              onStylusSettingsChange={onStylusSettingsChange}
             />
           )}
 
@@ -144,6 +172,8 @@ export function PropertiesPanel({
             onPaperStyleChange={onPaperStyleChange}
             orientation={paperOrientation}
             onOrientationChange={onPaperOrientationChange}
+            snappingSettings={snappingSettings}
+            onSnappingSettingsChange={onSnappingSettingsChange}
           />
 
           {activeTool !== 'select' && (
@@ -156,6 +186,11 @@ export function PropertiesPanel({
                 onCutSelected={onCutSelected}
                 onDuplicateSelected={onDuplicateSelected}
                 onUpdateAppearance={onUpdateSelectedAppearance}
+                onEditCodeBlock={onEditCodeBlock}
+                onGroupSelected={onGroupSelected}
+                onUngroupSelected={onUngroupSelected}
+                onAlignSelected={onAlignSelected}
+                onApplyBulkOpacity={onApplyBulkOpacity}
               />
             </>
           )}

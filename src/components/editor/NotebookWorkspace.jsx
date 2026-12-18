@@ -64,6 +64,9 @@ export function NotebookWorkspace({
   clipboard,
   onActivateSelectTool,
   onClipboardNotice,
+  onStylusTelemetry,
+  onEditCodeBlock,
+  snappingSettings,
   onWorkspaceResize,
 }) {
   const workspaceRef = useRef(null)
@@ -168,6 +171,9 @@ export function NotebookWorkspace({
             onActivateSelectTool={onActivateSelectTool}
             canvasBgColor={bgColor}
             onClipboardNotice={onClipboardNotice}
+            onStylusTelemetry={onStylusTelemetry}
+            onEditCodeBlock={onEditCodeBlock}
+            snappingSettings={snappingSettings}
             logicalSize={{ width: targetLogicalW, height: targetLogicalH }}
             className="absolute inset-0 z-10"
           />

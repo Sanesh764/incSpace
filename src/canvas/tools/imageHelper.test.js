@@ -321,3 +321,93 @@ test('FabricImage serializes, copies/pastes, exports to SVG, marks dirty, and pe
     FabricImage.fromURL = origFromURL
   }
 })
+
+test('applyBrushSettings clears stale transform/drawing state and image transform undo/redo preserves coords', async () => {
+  const mkEl = setupFabricDomShim()
+  const { StaticCanvas, FabricImage } = await import('fabric')
+  const { applyBrushSettings } = await import('./brushPresets.js')
+  const { createHistoryManager } = await import('../history/historyManager.js')
+
+  const origFromURL = FabricImage.fromURL
+  FabricImage.fromURL = async (url, opts) => {
+    const el = mkEl('img')
+    el.src = url
+    el.width = 120
+    el.height = 60
+    el.naturalWidth = 120
+    el.naturalHeight = 60
+    return new FabricImage(el, opts)
+  }
+
+  try {
+    const canvas = attachSelectionSupport(
+      new StaticCanvas(mkEl('canvas'), { width: 1000, height: 800 }),
+    )
+    const imgEl = mkEl('img')
+    imgEl.src = TINY_PNG_DATA_URL
+    imgEl.width = 120
+    imgEl.height = 60
+    imgEl.naturalWidth = 120
+    imgEl.naturalHeight = 60
+
+    const placement = computeImagePlacement({
+      naturalWidth: 120,
+      naturalHeight: 60,
+      mode: 'canvas',
+      canvasWidth: 1000,
+      canvasHeight: 800,
+      zoom: 1.5,
+      viewportTransform: [1.5, 0, 0, 1.5, 300, -150],
+      pointerScenePoint: { x: -200, y: 120 },
+    })
+    const imgObj = createFabricImageFromElement(imgEl, placement)
+    canvas.add(imgObj)
+    canvas.setActiveObject(imgObj)
+
+    // Simulate stale transform/drawing flags before switching to select
+    canvas._currentTransform = { target: imgObj, action: 'drag' }
+    canvas._isCurrentlyDrawing = true
+    applyBrushSettings(canvas, { activeTool: 'select' }, {})
+    assert.equal(canvas._currentTransform, null)
+    assert.equal(canvas._isCurrentlyDrawing, false)
+    assert.equal(canvas.isDrawingMode, false)
+    assert.equal(imgObj.left, placement.left)
+    assert.equal(imgObj.top, placement.top)
+
+    const history = createHistoryManager()
+    history.initScope('infinite', {
+      canvasData: serializeCanvasState(canvas),
+      backgroundColor: '#151515',
+      paperPattern: 'dotted',
+      orientation: 'portrait',
+      editOperations: null,
+    })
+
+    // Simulate deliberate move + resize + rotate
+    imgObj.set({ left: -50, top: 240, scaleX: 1.5, scaleY: 1.5, angle: 30 })
+    imgObj.setCoords()
+    history.record('infinite', {
+      canvasData: serializeCanvasState(canvas),
+      backgroundColor: '#151515',
+      paperPattern: 'dotted',
+      orientation: 'portrait',
+      editOperations: null,
+    })
+
+    const undone = history.undo('infinite')
+    await restoreCanvasState(canvas, undone.state.canvasData)
+    assert.equal(canvas.getObjects()[0].left, placement.left)
+    assert.equal(canvas.getObjects()[0].top, placement.top)
+    assert.equal(canvas.getObjects()[0].angle ?? 0, 0)
+
+    const redone = history.redo('infinite')
+    await restoreCanvasState(canvas, redone.state.canvasData)
+    assert.equal(canvas.getObjects()[0].left, -50)
+    assert.equal(canvas.getObjects()[0].top, 240)
+    assert.equal(canvas.getObjects()[0].angle, 30)
+
+    canvas.dispose()
+  } finally {
+    FabricImage.fromURL = origFromURL
+  }
+})

@@ -1,4 +1,4 @@
-import { BookOpen, Layers, Maximize2 } from 'lucide-react'
+import { BookOpen, FileText, Layers, Maximize2 } from 'lucide-react'
 import { BOARD_MODES } from '../../utils/pageManager.js'
 import { BoardTypeCard } from './BoardTypeCard.jsx'
 
@@ -71,10 +71,34 @@ function FullScreenIllustration() {
   )
 }
 
+function PdfIllustration() {
+  return (
+    <div
+      className="relative flex h-28 items-center justify-center overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-secondary)] px-4"
+      aria-hidden="true"
+    >
+      <div className="relative h-20 w-16 rounded-sm border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] p-2 shadow-[var(--shadow-sm)]">
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="rounded-[2px] bg-red-500/15 px-1 py-0.5 text-[7px] font-bold tracking-wider text-red-400">
+            PDF
+          </span>
+          <span className="h-1.5 w-4 rounded-full bg-[var(--color-accent-primary)]/40" />
+        </div>
+        <div className="space-y-1.5">
+          <div className="h-1 w-full rounded bg-[var(--color-accent-primary)]/25" />
+          <div className="h-px w-full bg-[var(--color-border-default)]" />
+          <div className="h-px w-4/5 bg-[var(--color-border-default)]" />
+          <div className="h-px w-full bg-[var(--color-border-default)]" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /**
- * Create New Board section displaying Notebook, Full Screen Pages, and Infinite Canvas cards.
+ * Create New Board section displaying Notebook, Full Screen Pages, Infinite Canvas, and PDF Workspace cards.
  */
-export function CreateBoardSection({ onOpenBoard }) {
+export function CreateBoardSection({ onOpenBoard, onImportPdf, isImportingPdf = false }) {
   return (
     <section aria-labelledby="create-board-heading">
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
@@ -86,7 +110,7 @@ export function CreateBoardSection({ onOpenBoard }) {
         </h2>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 lg:gap-5">
         <BoardTypeCard
           title="Notebook"
           badge="Multi-page A4"
@@ -112,6 +136,15 @@ export function CreateBoardSection({ onOpenBoard }) {
           icon={Layers}
           illustration={<CanvasIllustration />}
           onSelect={() => onOpenBoard(BOARD_MODES.CANVAS)}
+        />
+
+        <BoardTypeCard
+          title="PDF Workspace"
+          badge={isImportingPdf ? 'Importing...' : 'Reader & Editor'}
+          description="Read, edit, highlight, write and annotate PDF documents."
+          icon={FileText}
+          illustration={<PdfIllustration />}
+          onSelect={() => onImportPdf?.()}
         />
       </div>
     </section>

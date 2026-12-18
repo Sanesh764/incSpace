@@ -1,13 +1,16 @@
 import {
   ArrowUpRight,
   Circle,
+  Code2,
   Eraser,
   Hand,
   Highlighter,
   Image,
+  Lasso,
   LayoutTemplate,
   Minus,
   MousePointer2,
+  Network,
   PenTool,
   Pencil,
   Square,
@@ -18,6 +21,7 @@ import {
 
 export const DRAWING_TOOLS = [
   { id: 'select', label: 'Select', icon: MousePointer2, group: 'navigate', enabled: true },
+  { id: 'lasso', label: 'Lasso Select', icon: Lasso, group: 'navigate', enabled: true },
   { id: 'pan', label: 'Pan', icon: Hand, group: 'navigate', enabled: true },
   { id: 'pen', label: 'Pen', icon: PenTool, group: 'draw', enabled: true },
   { id: 'pencil', label: 'Pencil', icon: Pencil, group: 'draw', enabled: true },
@@ -26,6 +30,8 @@ export const DRAWING_TOOLS = [
   { id: 'text', label: 'Text', icon: Type, group: 'insert', enabled: true },
   { id: 'sticky', label: 'Sticky Note', icon: StickyNote, group: 'insert', enabled: true },
   { id: 'block', label: 'Colored Block', icon: LayoutTemplate, group: 'insert', enabled: true },
+  { id: 'code-block', label: 'Code Block', icon: Code2, group: 'insert', enabled: true },
+  { id: 'dsa-diagrams', label: 'DSA Diagrams', icon: Network, group: 'insert', enabled: true },
   { id: 'rectangle', label: 'Rectangle', icon: Square, group: 'shapes', enabled: true },
   { id: 'circle', label: 'Circle', icon: Circle, group: 'shapes', enabled: true },
   { id: 'triangle', label: 'Triangle', icon: Triangle, group: 'shapes', enabled: true },

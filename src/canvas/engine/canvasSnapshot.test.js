@@ -7,11 +7,11 @@ import {
 } from './canvasSnapshot.js'
 
 test('CUSTOM_SERIALIZATION_PROPS preserves inkspaceType, erasable, and editable', () => {
-  assert.deepEqual(CUSTOM_SERIALIZATION_PROPS, [
-    'inkspaceType',
-    'erasable',
-    'editable',
-  ])
+  assert.ok(CUSTOM_SERIALIZATION_PROPS.includes('inkspaceType'))
+  assert.ok(CUSTOM_SERIALIZATION_PROPS.includes('erasable'))
+  assert.ok(CUSTOM_SERIALIZATION_PROPS.includes('editable'))
+  assert.ok(CUSTOM_SERIALIZATION_PROPS.includes('code'))
+  assert.ok(CUSTOM_SERIALIZATION_PROPS.includes('diagramId'))
 })
 
 test('serializeCanvasState exits active text editing and includes custom props', () => {

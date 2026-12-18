@@ -25,6 +25,8 @@ export function CanvasProperties({
   onPaperStyleChange,
   orientation,
   onOrientationChange,
+  snappingSettings,
+  onSnappingSettingsChange,
 }) {
   const isPagedNotebook = isPagedNotebookMode(mode)
 
@@ -184,6 +186,36 @@ export function CanvasProperties({
               )
             })}
           </div>
+        </div>
+      )}
+
+      {onSnappingSettingsChange && snappingSettings && (
+        <div className="space-y-2 border-t border-[var(--color-border-subtle)] pt-3 text-xs">
+          <span className="block font-medium text-[var(--color-text-secondary)]">
+            Snapping &amp; Guides (Hold Alt to bypass)
+          </span>
+          <label className="flex cursor-pointer items-center justify-between text-[var(--color-text-secondary)]">
+            <span>Snap to Grid</span>
+            <input
+              type="checkbox"
+              checked={Boolean(snappingSettings.snapToGrid)}
+              onChange={(e) =>
+                onSnappingSettingsChange({ snapToGrid: e.target.checked })
+              }
+              className="h-3.5 w-3.5 accent-[var(--color-accent-primary)]"
+            />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between text-[var(--color-text-secondary)]">
+            <span>Smart Alignment Guides</span>
+            <input
+              type="checkbox"
+              checked={Boolean(snappingSettings.smartGuides)}
+              onChange={(e) =>
+                onSnappingSettingsChange({ smartGuides: e.target.checked })
+              }
+              className="h-3.5 w-3.5 accent-[var(--color-accent-primary)]"
+            />
+          </label>
         </div>
       )}
     </section>

@@ -22,6 +22,90 @@ export function getSelectedObjectSummary(obj) {
   const customType = obj.inkspaceType
   const rawType = customType ?? obj.type ?? 'object'
 
+  if (rawType === 'activeselection' || obj.type === 'activeselection') {
+    const members =
+      typeof obj.getObjects === 'function' ? obj.getObjects() : []
+    const diagramIds = new Set(
+      members.map((m) => m?.diagramId).filter(Boolean),
+    )
+    return {
+      type: 'activeselection',
+      isMultiSelection: true,
+      count: members.length,
+      canGroup: members.length >= 2,
+      left: Math.round(obj.left ?? 0),
+      top: Math.round(obj.top ?? 0),
+      width: Math.round(width),
+      height: Math.round(height),
+      angle: Math.round(obj.angle ?? 0),
+      opacity: Math.round((obj.opacity ?? 1) * 100),
+      diagramId: diagramIds.size === 1 ? [...diagramIds][0] : null,
+      isTextLike: false,
+    }
+  }
+
+  if (customType === 'user-group') {
+    return {
+      type: 'user-group',
+      canUngroup: true,
+      count: typeof obj.getObjects === 'function' ? obj.getObjects().length : 0,
+      left: Math.round(obj.left ?? 0),
+      top: Math.round(obj.top ?? 0),
+      width: Math.round(width),
+      height: Math.round(height),
+      angle: Math.round(obj.angle ?? 0),
+      opacity: Math.round((obj.opacity ?? 1) * 100),
+      isTextLike: false,
+    }
+  }
+
+  if (customType === 'code-block') {
+    return {
+      type: 'code-block',
+      left: Math.round(obj.left ?? 0),
+      top: Math.round(obj.top ?? 0),
+      width: Math.round(width),
+      height: Math.round(height),
+      angle: Math.round(obj.angle ?? 0),
+      isTextLike: false,
+      code: obj.code ?? '',
+      language: obj.language ?? 'cpp',
+      fontSize: obj.fontSize ?? 14,
+      lineHeight: obj.lineHeight ?? 1.45,
+      padding: obj.padding ?? 16,
+      wordWrap: Boolean(obj.wordWrap),
+      codeTheme: obj.codeTheme ?? 'dark',
+    }
+  }
+
+  if (customType === 'dsa-node' || customType === 'dsa-edge') {
+    return {
+      type: customType,
+      left: Math.round(obj.left ?? 0),
+      top: Math.round(obj.top ?? 0),
+      width: Math.round(width),
+      height: Math.round(height),
+      angle: Math.round(obj.angle ?? 0),
+      isTextLike: false,
+      diagramId: obj.diagramId ?? null,
+      diagramKind: obj.diagramKind ?? 'graph',
+      nodeId: obj.nodeId ?? null,
+      nodeLabel: obj.nodeLabel ?? '',
+      edgeId: obj.edgeId ?? null,
+      directed: Boolean(obj.directed),
+      weight: obj.weight ?? '',
+      showWeight: obj.showWeight !== false,
+      listMode: obj.listMode ?? 'singly',
+      nodeFill: obj.nodeFill ?? '#1E2430',
+      nodeStroke: obj.nodeStroke ?? '#71D6A3',
+      textColor: obj.textColor ?? '#F5F5F5',
+      textSize: obj.textSize ?? 15,
+      nodeSize: obj.nodeSize ?? 48,
+      edgeColor: obj.edgeColor ?? '#94A3B8',
+      edgeThickness: obj.edgeThickness ?? 2,
+    }
+  }
+
   if (
     customType === 'text' ||
     customType === 'sticky-note' ||
@@ -115,6 +199,14 @@ export function isEditableEventTarget(target) {
  */
 export function shouldBypassCanvasClipboard(event, canvas) {
   if (isEditableEventTarget(event?.target)) {
+    return true
+  }
+  if (
+    event?.type === 'copy' &&
+    typeof window !== 'undefined' &&
+    typeof window.getSelection === 'function' &&
+    window.getSelection()?.toString().length > 0
+  ) {
     return true
   }
   const active = canvas?.getActiveObject?.()

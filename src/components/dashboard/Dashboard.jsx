@@ -1,5 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
+import {
+  PDF_FILE_ACCEPT,
+  checkStorageQuotaForPdf,
+  formatPdfError,
+  validatePdfFile,
+} from '../../canvas/pdf/pdfValidation.js'
 import { formatStorageError } from '../../database/db.js'
 import { boardService } from '../../services/boardService.js'
 import {
@@ -29,6 +35,8 @@ export function Dashboard({ theme, onThemeChange, onOpenBoardData }) {
   const [isLoading, setIsLoading] = useState(true)
   const [storageError, setStorageError] = useState(null)
   const [pendingDeleteBoardId, setPendingDeleteBoardId] = useState(null)
+  const [isImportingPdf, setIsImportingPdf] = useState(false)
+  const pdfInputRef = useRef(null)
 
   async function refreshBoards() {
     try {
@@ -148,6 +156,49 @@ export function Dashboard({ theme, onThemeChange, onOpenBoardData }) {
     }
   }
 
+  async function handlePdfFileChange(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || isImportingPdf) {
+      return
+    }
+
+    const fileCheck = validatePdfFile(file)
+    if (!fileCheck.valid) {
+      setStorageError(fileCheck.error)
+      return
+    }
+
+    const quotaCheck = await checkStorageQuotaForPdf(file.size)
+    if (!quotaCheck.ok) {
+      setStorageError(quotaCheck.error)
+      return
+    }
+
+    setIsImportingPdf(true)
+    setStorageError(null)
+    let loadedDoc = null
+    try {
+      const { loadPdfDocument } = await import('../../canvas/pdf/pdfEngine.js')
+      loadedDoc = await loadPdfDocument(file)
+      const created = await boardService.createPdfBoard({
+        pdfBlob: file,
+        filename: file.name,
+        totalPages: loadedDoc.numPages,
+        pageMetas: loadedDoc.pageMetas,
+        metadata: loadedDoc.metadata,
+      })
+      onOpenBoardData(created)
+    } catch (error) {
+      setStorageError(formatPdfError(error) || formatStorageError(error))
+    } finally {
+      if (loadedDoc?.pdfDoc) {
+        await loadedDoc.pdfDoc.cleanup?.().catch(() => {})
+      }
+      setIsImportingPdf(false)
+    }
+  }
+
   const pendingDeleteBoard = pendingDeleteBoardId
     ? boards.find((b) => b.id === pendingDeleteBoardId)
     : null
@@ -195,7 +246,19 @@ export function Dashboard({ theme, onThemeChange, onOpenBoardData }) {
             </section>
 
             {/* Create New Board */}
-            <CreateBoardSection onOpenBoard={handleCreateBoard} />
+            <input
+              ref={pdfInputRef}
+              type="file"
+              accept={PDF_FILE_ACCEPT}
+              onChange={handlePdfFileChange}
+              aria-label="Import PDF file"
+              className="hidden"
+            />
+            <CreateBoardSection
+              onOpenBoard={handleCreateBoard}
+              onImportPdf={() => pdfInputRef.current?.click()}
+              isImportingPdf={isImportingPdf}
+            />
 
             {/* Saved Boards / Empty State */}
             <RecentBoards

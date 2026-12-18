@@ -1,5 +1,6 @@
-import { PencilBrush } from 'fabric'
 import { hexToRgba } from '../../utils/color.js'
+import { PressurePenBrush } from './PressurePenBrush.js'
+import { DEFAULT_STYLUS_SETTINGS } from './stylusHelper.js'
 import {
   clampEraserWidth,
   createEraserBrush,
@@ -80,14 +81,44 @@ export function applyBrushSettings(canvas, toolState, brushRefs = {}) {
     return
   }
 
-  const { activeTool, color, thickness, opacity, eraserWidth } = toolState ?? {}
+  const {
+    activeTool,
+    color,
+    thickness,
+    opacity,
+    eraserWidth,
+    stylusSettings = DEFAULT_STYLUS_SETTINGS,
+  } = toolState ?? {}
+
+  // Never carry a stale Fabric transform or drawing gesture across tool changes
+  if (canvas._currentTransform) {
+    if (typeof canvas.endCurrentTransform === 'function') {
+      canvas.endCurrentTransform()
+    } else {
+      canvas._currentTransform = null
+    }
+  }
+  if (canvas._isCurrentlyDrawing) {
+    canvas._isCurrentlyDrawing = false
+  }
 
   if (activeTool === 'select') {
     canvas.isDrawingMode = false
-    canvas.selection = false
+    canvas.selection = true
     canvas.defaultCursor = 'default'
     canvas.hoverCursor = 'move'
     setObjectsInteractive(canvas, true)
+    canvas.requestRenderAll()
+    return
+  }
+
+  if (activeTool === 'lasso') {
+    canvas.discardActiveObject()
+    canvas.isDrawingMode = false
+    canvas.selection = false
+    canvas.defaultCursor = 'crosshair'
+    canvas.hoverCursor = 'crosshair'
+    setObjectsInteractive(canvas, false)
     canvas.requestRenderAll()
     return
   }
@@ -131,11 +162,16 @@ export function applyBrushSettings(canvas, toolState, brushRefs = {}) {
   }
 
   if (isDrawingTool(activeTool)) {
-    if (!brushRefs.pencilBrush) {
-      brushRefs.pencilBrush = new PencilBrush(canvas)
+    if (!brushRefs.pencilBrush || !(brushRefs.pencilBrush instanceof PressurePenBrush)) {
+      brushRefs.pencilBrush = new PressurePenBrush(canvas, stylusSettings)
     }
 
     const brush = brushRefs.pencilBrush
+    brush.setStylusSettings?.({
+      ...stylusSettings,
+      pressureEnabled:
+        activeTool === 'highlighter' ? false : stylusSettings.pressureEnabled,
+    })
     brush.color = hexToRgba(color, opacity)
     brush.width = Number(thickness) || 1
     brush.strokeLineCap = 'round'

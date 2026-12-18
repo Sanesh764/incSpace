@@ -1,12 +1,13 @@
 import Dexie from 'dexie'
-import { DB_NAME, DB_VERSION, SCHEMA_V1 } from './schema.js'
+import { DB_NAME, DB_VERSION, SCHEMA_V1, SCHEMA_V2 } from './schema.js'
 
 /**
  * Creates a configured Dexie instance for InkSpaceDB.
  */
 export function createDatabase(name = DB_NAME, options = undefined) {
   const instance = options ? new Dexie(name, options) : new Dexie(name)
-  instance.version(DB_VERSION).stores(SCHEMA_V1)
+  instance.version(1).stores(SCHEMA_V1)
+  instance.version(DB_VERSION).stores(SCHEMA_V2)
   return instance
 }
 
@@ -36,6 +37,10 @@ export function formatStorageError(error) {
     message.toLowerCase().includes('indexeddb')
   ) {
     return 'Local browser storage (IndexedDB) is unavailable in this browsing context.'
+  }
+
+  if (name === 'AbortError' || name === 'TransactionInactiveError') {
+    return 'The save transaction was interrupted. Your changes remain in memory — please click Save again.'
   }
 
   return message || 'Failed to save changes to local storage.'

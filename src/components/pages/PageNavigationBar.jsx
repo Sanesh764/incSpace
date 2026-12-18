@@ -7,10 +7,12 @@ import {
   ChevronRight,
   Copy,
   FileText,
+  LayoutGrid,
   Maximize2,
   Plus,
   Trash2,
 } from 'lucide-react'
+import { renderPdfThumbnail } from '../../canvas/pdf/pdfEngine.js'
 import { BOARD_MODES, PAGE_FORMATS } from '../../utils/pageManager.js'
 import { PageStripItem } from './PageStripItem.jsx'
 
@@ -20,6 +22,7 @@ import { PageStripItem } from './PageStripItem.jsx'
  */
 export function PageNavigationBar({
   boardMode = BOARD_MODES.NOTEBOOK,
+  pdfDoc = null,
   pages,
   activePageId,
   isSwitching,
@@ -31,13 +34,66 @@ export function PageNavigationBar({
   onMovePage,
 }) {
   const isFullScreenBoard = boardMode === BOARD_MODES.FULLSCREEN_NOTEBOOK
+  const isPdfBoard = boardMode === BOARD_MODES.PDF
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false)
+  const [isThumbsOpen, setIsThumbsOpen] = useState(false)
+  const [thumbnails, setThumbnails] = useState({})
   const addMenuRef = useRef(null)
+  const thumbsRef = useRef(null)
 
   const activeIndex = pages.findIndex((p) => p.id === activePageId)
   const isFirst = activeIndex <= 0
   const isLast = activeIndex === -1 || activeIndex >= pages.length - 1
   const canDelete = pages.length > 1
+
+  useEffect(() => {
+    if (!isPdfBoard || !isThumbsOpen || !pdfDoc) {
+      return undefined
+    }
+    let active = true
+    const startIdx = Math.max(0, activeIndex - 4)
+    const endIdx = Math.min(pages.length - 1, startIdx + 14)
+
+    async function loadRange() {
+      for (let i = startIdx; i <= endIdx; i += 1) {
+        if (!active) break
+        const p = pages[i]
+        if (!p || thumbnails[p.id]) continue
+        try {
+          const pdfPage = await pdfDoc.getPage((p.pageIndex ?? i) + 1)
+          const url = await renderPdfThumbnail(pdfPage, 88)
+          if (active && url) {
+            setThumbnails((prev) => (prev[p.id] ? prev : { ...prev, [p.id]: url }))
+          }
+        } catch {
+          // Ignore thumbnail render error
+        }
+      }
+    }
+
+    loadRange()
+    return () => {
+      active = false
+    }
+  }, [isPdfBoard, isThumbsOpen, pdfDoc, activeIndex, pages, thumbnails])
+
+  useEffect(() => {
+    if (!isThumbsOpen) return undefined
+    const handleDown = (e) => {
+      if (thumbsRef.current && !thumbsRef.current.contains(e.target)) {
+        setIsThumbsOpen(false)
+      }
+    }
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsThumbsOpen(false)
+    }
+    window.addEventListener('mousedown', handleDown)
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      window.removeEventListener('mousedown', handleDown)
+      window.removeEventListener('keydown', handleKey)
+    }
+  }, [isThumbsOpen])
 
   useEffect(() => {
     if (!isAddMenuOpen) {
@@ -81,27 +137,99 @@ export function PageNavigationBar({
           <ChevronLeft className="h-3.5 w-3.5" />
         </button>
 
-        {/* Scrollable horizontal page strip sized to content up to available width */}
-        <div
-          role="list"
-          aria-label="Notebook pages"
-          className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-0.5"
-        >
-          {pages.map((page, idx) => (
-            <PageStripItem
-              key={page.id}
-              page={page}
-              index={idx}
-              isActive={page.id === activePageId}
-              disabled={isSwitching}
-              onSelect={onSelectPage}
-              onRename={onRenamePage}
-            />
-          ))}
-        </div>
+        {/* Compact PDF page indicator + lazy thumbnails popover OR Notebook scrollable page strip */}
+        {isPdfBoard ? (
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-primary)] tabular-nums">
+              Page {activeIndex + 1} of {pages.length}
+            </span>
 
-        {/* Add Page button immediately beside the page tabs */}
-        <div ref={addMenuRef} className="relative shrink-0">
+            <div ref={thumbsRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsThumbsOpen((prev) => !prev)}
+                aria-expanded={isThumbsOpen}
+                title="Page thumbnails"
+                className={[
+                  'inline-flex h-7 items-center gap-1 rounded-[var(--radius-sm)] border px-2 text-xs font-medium transition-colors',
+                  isThumbsOpen
+                    ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]'
+                    : 'border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]',
+                ].join(' ')}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Pages</span>
+              </button>
+
+              {isThumbsOpen && (
+                <div
+                  role="dialog"
+                  aria-label="PDF page thumbnails"
+                  className="absolute bottom-full left-0 z-50 mb-2 grid max-h-72 w-80 grid-cols-3 gap-2 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] p-2.5 shadow-[var(--shadow-md)] sm:w-96 sm:grid-cols-4"
+                >
+                  {pages.map((page, idx) => {
+                    const active = page.id === activePageId
+                    return (
+                      <button
+                        key={page.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectPage(page.id)
+                          setIsThumbsOpen(false)
+                        }}
+                        className={[
+                          'flex flex-col items-center gap-1 rounded-[var(--radius-sm)] border p-1.5 transition-colors',
+                          active
+                            ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]'
+                            : 'border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]',
+                        ].join(' ')}
+                      >
+                        <div className="flex h-20 w-14 items-center justify-center overflow-hidden rounded-[2px] border border-[var(--color-border-subtle)] bg-white">
+                          {thumbnails[page.id] ? (
+                            <img
+                              src={thumbnails[page.id]}
+                              alt={`Page ${idx + 1}`}
+                              className="h-full w-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[10px] font-medium text-neutral-400">
+                              {idx + 1}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] font-medium">
+                          Page {idx + 1}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div
+            role="list"
+            aria-label="Notebook pages"
+            className="flex min-w-0 items-center gap-1.5 overflow-x-auto py-0.5"
+          >
+            {pages.map((page, idx) => (
+              <PageStripItem
+                key={page.id}
+                page={page}
+                index={idx}
+                isActive={page.id === activePageId}
+                disabled={isSwitching}
+                onSelect={onSelectPage}
+                onRename={onRenamePage}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Add Page button immediately beside the page tabs (hidden for PDF boards) */}
+        {!isPdfBoard && (
+          <div ref={addMenuRef} className="relative shrink-0">
           <button
             type="button"
             disabled={isSwitching}
@@ -171,6 +299,7 @@ export function PageNavigationBar({
             </div>
           )}
         </div>
+        )}
 
         <button
           type="button"
@@ -183,13 +312,16 @@ export function PageNavigationBar({
           <ChevronRight className="h-3.5 w-3.5" />
         </button>
 
-        <span className="hidden shrink-0 px-1 text-[11px] font-medium text-[var(--color-text-muted)] tabular-nums md:inline">
-          {activeIndex + 1}/{pages.length}
-        </span>
+        {!isPdfBoard && (
+          <span className="hidden shrink-0 px-1 text-[11px] font-medium text-[var(--color-text-muted)] tabular-nums md:inline">
+            {activeIndex + 1}/{pages.length}
+          </span>
+        )}
       </div>
 
-      {/* Right: Page management actions */}
-      <div className="flex shrink-0 items-center gap-1">
+      {/* Right: Page management actions (hidden for read-only PDF page structure) */}
+      {!isPdfBoard && (
+        <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
           disabled={isSwitching}
@@ -238,6 +370,7 @@ export function PageNavigationBar({
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       </div>
+      )}
     </div>
   )
 }

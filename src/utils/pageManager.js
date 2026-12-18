@@ -4,6 +4,7 @@ export const BOARD_MODES = {
   NOTEBOOK: 'notebook',
   FULLSCREEN_NOTEBOOK: 'fullscreen-notebook',
   CANVAS: 'canvas',
+  PDF: 'pdf',
 }
 
 export function isPagedNotebookMode(mode) {

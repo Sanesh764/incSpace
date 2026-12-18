@@ -2,6 +2,7 @@ import { db as defaultDb } from '../database/db.js'
 import { createBoardRepository } from '../database/boardRepository.js'
 import { createCanvasRepository } from '../database/canvasRepository.js'
 import { createPageRepository } from '../database/pageRepository.js'
+import { createPdfRepository } from '../database/pdfRepository.js'
 import {
   BOARD_MODES,
   PAGE_FORMATS,
@@ -35,6 +36,7 @@ export function createBoardService(database = defaultDb) {
   const boards = createBoardRepository(database)
   const pages = createPageRepository(database)
   const canvases = createCanvasRepository(database)
+  const pdfs = createPdfRepository(database)
 
   return {
     async getAllBoards() {
@@ -138,10 +140,121 @@ export function createBoardService(database = defaultDb) {
       return { board, pages: [], canvasState: initialCanvas }
     },
 
+    async createPdfBoard({
+      pdfBlob,
+      filename = 'Document.pdf',
+      totalPages = 1,
+      pageMetas = [],
+      metadata = null,
+      name,
+    } = {}) {
+      if (!pdfBlob) {
+        throw new Error('Cannot create PDF board without a PDF file.')
+      }
+
+      const now = Date.now()
+      const boardId = createBoardId()
+      const defaultTitle =
+        typeof filename === 'string' && filename.trim()
+          ? filename.trim().replace(/\.pdf$/i, '')
+          : 'Untitled PDF'
+      const trimmedName =
+        typeof name === 'string' && name.trim() ? name.trim() : defaultTitle
+
+      const pageRecords = Array.from({ length: Math.max(1, totalPages) }, (_, i) => {
+        const meta = pageMetas[i] ?? {}
+        return {
+          id: createPageId(),
+          boardId,
+          name: `Page ${i + 1}`,
+          order: i,
+          pageIndex: i,
+          width: Number(meta.width) > 0 ? meta.width : 595.28,
+          height: Number(meta.height) > 0 ? meta.height : 841.89,
+          rotation: Number(meta.rotation) || 0,
+          backgroundColor: '#FFFFFF',
+          paperPattern: 'plain',
+          canvasData: null,
+          editOperations: [],
+          updatedAt: now,
+        }
+      })
+
+      const pdfDocument = {
+        boardId,
+        pdfBlob,
+        filename,
+        totalPages: pageRecords.length,
+        metadata: metadata ?? null,
+        updatedAt: now,
+      }
+
+      const board = {
+        id: boardId,
+        name: trimmedName,
+        mode: BOARD_MODES.PDF,
+        createdAt: now,
+        updatedAt: now,
+        isFavorite: false,
+        currentPageId: pageRecords[0]?.id ?? null,
+        totalPages: pageRecords.length,
+      }
+
+      await database.transaction(
+        'rw',
+        database.boards,
+        database.pages,
+        database.pdfDocuments,
+        async () => {
+          await boards.putBoard(board)
+          await pdfs.savePdfDocument(pdfDocument)
+          await pages.savePagesBulk(pageRecords)
+        },
+      )
+
+      return {
+        board,
+        pages: pageRecords,
+        canvasState: null,
+        pdfDocument,
+      }
+    },
+
     async openBoard(boardId) {
       const board = await boards.getBoardById(boardId)
       if (!board) {
         return null
+      }
+
+      if (board.mode === BOARD_MODES.PDF) {
+        const [pdfDocument, boardPages] = await Promise.all([
+          pdfs.loadPdfDocument(boardId),
+          pages.getPagesByBoard(boardId),
+        ])
+        const normalizedPages = boardPages.map((p, index) => ({
+          ...p,
+          pageIndex: typeof p.pageIndex === 'number' ? p.pageIndex : index,
+          width: Number(p.width) > 0 ? p.width : 595.28,
+          height: Number(p.height) > 0 ? p.height : 841.89,
+          rotation: Number(p.rotation) || 0,
+          backgroundColor: '#FFFFFF',
+          paperPattern: 'plain',
+          order: typeof p.order === 'number' ? p.order : index,
+          canvasData: p.canvasData ?? null,
+          editOperations: Array.isArray(p.editOperations) ? p.editOperations : [],
+        }))
+        const validCurrentId = normalizedPages.some(
+          (p) => p.id === board.currentPageId,
+        )
+          ? board.currentPageId
+          : (normalizedPages[0]?.id ?? null)
+
+        return {
+          board: { ...board, currentPageId: validCurrentId },
+          pages: normalizedPages,
+          canvasState: null,
+          pdfDocument,
+        }
       }
 
       if (isPagedNotebookMode(board.mode)) {
@@ -253,6 +366,61 @@ export function createBoardService(database = defaultDb) {
       const newBoardId = createBoardId()
       const newName = `${source.board.name} (Copy)`
 
+      if (source.board.mode === BOARD_MODES.PDF) {
+        let newCurrentPageId = null
+        const clonedPages = source.pages.map((p, index) => {
+          const newPageId = createPageId()
+          if (p.id === source.board.currentPageId || index === 0) {
+            if (p.id === source.board.currentPageId || !newCurrentPageId) {
+              newCurrentPageId = newPageId
+            }
+          }
+          return {
+            ...p,
+            id: newPageId,
+            boardId: newBoardId,
+            canvasData: deepClone(p.canvasData),
+            editOperations: deepClone(p.editOperations ?? []),
+            updatedAt: now,
+          }
+        })
+
+        const newBoard = {
+          id: newBoardId,
+          name: newName,
+          mode: BOARD_MODES.PDF,
+          createdAt: now,
+          updatedAt: now,
+          isFavorite: false,
+          currentPageId: newCurrentPageId ?? clonedPages[0]?.id ?? null,
+          totalPages: source.board.totalPages ?? clonedPages.length,
+        }
+
+        const clonedPdfDoc = source.pdfDocument
+          ? {
+              ...source.pdfDocument,
+              boardId: newBoardId,
+              updatedAt: now,
+            }
+          : null
+
+        await database.transaction(
+          'rw',
+          database.boards,
+          database.pages,
+          database.pdfDocuments,
+          async () => {
+            await boards.putBoard(newBoard)
+            if (clonedPdfDoc) {
+              await pdfs.savePdfDocument(clonedPdfDoc)
+            }
+            await pages.savePagesBulk(clonedPages)
+          },
+        )
+
+        return newBoard
+      }
+
       if (isPagedNotebookMode(source.board.mode)) {
         let newCurrentPageId = null
         const clonedPages = source.pages.map((p, index) => {
@@ -331,10 +499,12 @@ export function createBoardService(database = defaultDb) {
         database.boards,
         database.pages,
         database.canvasStates,
+        database.pdfDocuments,
         async () => {
           await boards.deleteBoardRecord(boardId)
           await pages.deletePagesByBoard(boardId)
           await canvases.deleteInfiniteCanvas(boardId)
+          await pdfs.deletePdfDocument(boardId)
         },
       )
     },
@@ -360,8 +530,14 @@ export function createBoardService(database = defaultDb) {
       }
       const now = Date.now()
 
-      if (isPagedNotebookMode(snapshot.mode)) {
-        const pageRecords = (snapshot.pages ?? []).map((p) => ({
+      if (
+        isPagedNotebookMode(snapshot.mode) ||
+        snapshot.mode === BOARD_MODES.PDF
+      ) {
+        if (!Array.isArray(snapshot.pages) || snapshot.pages.length === 0) {
+          throw new Error('Cannot save board: page list is empty or invalid.')
+        }
+        const pageRecords = snapshot.pages.map((p) => ({
           ...p,
           boardId: snapshot.boardId,
           updatedAt: now,

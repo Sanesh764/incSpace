@@ -1,4 +1,21 @@
-import { Copy, CopyPlus, MousePointer2, Scissors, Trash2 } from 'lucide-react'
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalDistributeCenter,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalDistributeCenter,
+  Code2,
+  Copy,
+  CopyPlus,
+  Group,
+  MousePointer2,
+  Scissors,
+  Trash2,
+  Ungroup,
+} from 'lucide-react'
 import { STICKY_NOTE_PRESETS } from '../../canvas/tools/annotationBuilder.js'
 import { ColorControl } from './ColorControl.jsx'
 import { TextFormatControls } from './TextProperties.jsx'
@@ -13,6 +30,11 @@ export function ObjectProperties({
   onCutSelected,
   onDuplicateSelected,
   onUpdateAppearance,
+  onEditCodeBlock,
+  onGroupSelected,
+  onUngroupSelected,
+  onAlignSelected,
+  onApplyBulkOpacity,
 }) {
   function updateShapeOrBlock(patch) {
     if (!selectedObject || !onUpdateAppearance) {
@@ -306,6 +328,113 @@ export function ObjectProperties({
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {selectedObject.isMultiSelection && (
+            <div className="space-y-2.5 border-t border-[var(--color-border-subtle)] pt-2.5">
+              <div className="flex items-center justify-between text-[11px] font-medium text-[var(--color-text-secondary)]">
+                <span>Selected Items</span>
+                <span className="font-mono">{selectedObject.count}</span>
+              </div>
+
+              {selectedObject.canGroup && (
+                <button
+                  type="button"
+                  onClick={onGroupSelected}
+                  title="Group (Ctrl+G)"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"
+                >
+                  <Group className="h-3.5 w-3.5" />
+                  <span>Group Selected (Ctrl+G)</span>
+                </button>
+              )}
+
+              <div>
+                <span className="mb-1 block text-[11px] text-[var(--color-text-muted)]">
+                  Align &amp; Distribute
+                </span>
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    { id: 'left', label: 'Align Left', icon: AlignStartVertical },
+                    { id: 'center', label: 'Align Center', icon: AlignCenterVertical },
+                    { id: 'right', label: 'Align Right', icon: AlignEndVertical },
+                    { id: 'distribute-h', label: 'Distribute Horizontally', icon: AlignHorizontalDistributeCenter },
+                    { id: 'top', label: 'Align Top', icon: AlignStartHorizontal },
+                    { id: 'middle', label: 'Align Middle', icon: AlignCenterHorizontal },
+                    { id: 'bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
+                    { id: 'distribute-v', label: 'Distribute Vertically', icon: AlignVerticalDistributeCenter },
+                  ].map((item) => {
+                    const Icon = item.icon
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        title={item.label}
+                        aria-label={item.label}
+                        onClick={() => onAlignSelected?.(item.id)}
+                        className="inline-flex h-7 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span className="text-[var(--color-text-muted)]">Bulk Opacity</span>
+                  <span className="font-mono text-[var(--color-text-secondary)]">
+                    {selectedObject.opacity ?? 100}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Bulk opacity"
+                  min="10"
+                  max="100"
+                  step="5"
+                  value={selectedObject.opacity ?? 100}
+                  onChange={(e) => onApplyBulkOpacity?.(Number(e.target.value))}
+                  className="h-1.5 w-full cursor-pointer accent-[var(--color-accent-primary)]"
+                />
+              </div>
+            </div>
+          )}
+
+          {selectedObject.type === 'user-group' && selectedObject.canUngroup && (
+            <button
+              type="button"
+              onClick={onUngroupSelected}
+              title="Ungroup (Ctrl+Shift+G)"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"
+            >
+              <Ungroup className="h-3.5 w-3.5" />
+              <span>Ungroup (Ctrl+Shift+G)</span>
+            </button>
+          )}
+
+          {selectedObject.type === 'code-block' && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onEditCodeBlock?.(selectedObject)}
+                className="inline-flex items-center justify-center gap-1 rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] px-2 py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"
+              >
+                <Code2 className="h-3.5 w-3.5" />
+                <span>Edit Code</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigator.clipboard?.writeText?.(selectedObject.code ?? '')
+                }
+                className="inline-flex items-center justify-center gap-1 rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] px-2 py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-hover)]"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy Code</span>
+              </button>
             </div>
           )}
 

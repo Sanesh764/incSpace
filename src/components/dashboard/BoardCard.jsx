@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   BookOpen,
   Copy,
+  FileText,
   Layers,
   Maximize2,
   Pencil,
@@ -40,18 +41,23 @@ export function BoardCard({
   const [isRenaming, setIsRenaming] = useState(false)
   const [draftName, setDraftName] = useState(board.name)
 
+  const isPdfBoard = board.mode === BOARD_MODES.PDF
   const isFullScreenNotebook = board.mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
   const isNotebook = board.mode === BOARD_MODES.NOTEBOOK
-  const ModeIcon = isFullScreenNotebook
-    ? Maximize2
-    : isNotebook
-      ? BookOpen
-      : Layers
-  const modeLabel = isFullScreenNotebook
-    ? 'Full Screen Pages'
-    : isNotebook
-      ? 'Notebook'
-      : 'Infinite Canvas'
+  const ModeIcon = isPdfBoard
+    ? FileText
+    : isFullScreenNotebook
+      ? Maximize2
+      : isNotebook
+        ? BookOpen
+        : Layers
+  const modeLabel = isPdfBoard
+    ? 'PDF Workspace'
+    : isFullScreenNotebook
+      ? 'Full Screen Pages'
+      : isNotebook
+        ? 'Notebook'
+        : 'Infinite Canvas'
 
   function startRename(e) {
     e.stopPropagation()
