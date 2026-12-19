@@ -145,7 +145,7 @@ test('createBoard, openBoard, saveBoardSnapshot, and duplicateBoard support full
     logicalHeight: 800,
   })
   assert.equal(created.board.mode, 'fullscreen-notebook')
-  assert.equal(created.board.name, 'Untitled Full Screen Pages')
+  assert.equal(created.board.name, 'Untitled InkSpace Pages')
   assert.equal(created.pages.length, 1)
   assert.equal(created.pages[0].format, 'fullscreen')
   assert.equal(created.pages[0].logicalWidth, 1280)

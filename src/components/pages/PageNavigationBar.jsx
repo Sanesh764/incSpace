@@ -244,8 +244,8 @@ export function PageNavigationBar({
             aria-haspopup={isFullScreenBoard ? undefined : 'menu'}
             title={
               isFullScreenBoard
-                ? 'Add new Full Screen page'
-                : 'Add new page (A4 or Full Screen)'
+                ? 'Add new InkSpace page'
+                : 'Add new page (A4 or InkSpace Page)'
             }
             aria-label="Add page"
             className="inline-flex h-7 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] px-2 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-accent-primary)]/60 hover:bg-[var(--color-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
@@ -289,7 +289,7 @@ export function PageNavigationBar({
                 <Maximize2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-accent-text)]" />
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-[var(--color-text-primary)]">
-                    Full Screen Page
+                    InkSpace Page
                   </div>
                   <div className="text-[11px] text-[var(--color-text-muted)]">
                     Fills available writing workspace

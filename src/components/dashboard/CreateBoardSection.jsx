@@ -121,9 +121,9 @@ export function CreateBoardSection({ onOpenBoard, onImportPdf, isImportingPdf = 
         />
 
         <BoardTypeCard
-          title="Full Screen Pages"
+          title="InkSpace Pages"
           badge="Full Workspace"
-          description="Write across multiple full-screen digital pages without margins."
+          description="A flexible, multi-page writing space that fills your workspace."
           icon={Maximize2}
           illustration={<FullScreenIllustration />}
           onSelect={() => onOpenBoard(BOARD_MODES.FULLSCREEN_NOTEBOOK)}

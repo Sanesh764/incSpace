@@ -54,7 +54,7 @@ export function BoardCard({
   const modeLabel = isPdfBoard
     ? 'PDF Workspace'
     : isFullScreenNotebook
-      ? 'Full Screen Pages'
+      ? 'InkSpace Pages'
       : isNotebook
         ? 'Notebook'
         : 'Infinite Canvas'

@@ -174,10 +174,10 @@ export function EditorStatusBar({
       ) : (
         <span className="hidden shrink-0 text-[11px] text-[var(--color-text-muted)] lg:inline">
           {mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
-            ? 'Full Screen Pages'
+            ? 'InkSpace Pages'
             : isPagedNotebookMode(mode)
               ? pages?.find((p) => p.id === activePageId)?.format === 'fullscreen'
-                ? 'Full Screen Page'
+                ? 'InkSpace Page'
                 : 'A4 Notebook'
               : 'Infinite Canvas'}
         </span>

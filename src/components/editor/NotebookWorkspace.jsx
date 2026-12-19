@@ -144,7 +144,7 @@ export function NotebookWorkspace({
       >
         <div
           role="region"
-          aria-label={`Full Screen ${paperStyle} notebook page: ${pageName}`}
+          aria-label={`InkSpace ${paperStyle} page: ${pageName}`}
           className="relative overflow-hidden border border-[var(--color-border-subtle)] transition-colors duration-150"
           style={{
             width: boxWidth ? `${boxWidth}px` : '100%',
@@ -158,7 +158,7 @@ export function NotebookWorkspace({
           >
             <span>{pageName}</span>
             <span className="uppercase">
-              Full Screen · {paperStyle}
+              InkSpace Page · {paperStyle}
             </span>
           </div>
 

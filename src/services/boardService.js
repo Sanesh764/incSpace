@@ -60,7 +60,7 @@ export function createBoardService(database = defaultDb) {
         normalizedMode === BOARD_MODES.NOTEBOOK
           ? 'Untitled Notebook'
           : normalizedMode === BOARD_MODES.FULLSCREEN_NOTEBOOK
-            ? 'Untitled Full Screen Pages'
+            ? 'Untitled InkSpace Pages'
             : 'Untitled Canvas'
       const trimmedName =
         typeof name === 'string' && name.trim() ? name.trim() : defaultName

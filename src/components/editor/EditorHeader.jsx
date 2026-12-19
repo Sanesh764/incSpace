@@ -121,7 +121,7 @@ export function EditorHeader({
   const modeLabel = isPdfBoard
     ? 'PDF Workspace'
     : mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
-      ? 'Full Screen Pages'
+      ? 'InkSpace Pages'
       : mode === BOARD_MODES.NOTEBOOK
         ? 'Notebook'
         : 'Infinite Canvas'

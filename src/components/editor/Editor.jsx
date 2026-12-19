@@ -329,7 +329,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
       title:
         title.trim() ||
         (mode === BOARD_MODES.FULLSCREEN_NOTEBOOK
-          ? 'Untitled Full Screen Pages'
+          ? 'Untitled InkSpace Pages'
           : isPagedNotebook
             ? 'Untitled Notebook'
             : 'Untitled Canvas'),
@@ -1684,6 +1684,8 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
                 }
                 setIsShapeLibraryOpen((prev) => !prev)
               }}
+              shapeAssistEnabled={shapeAssistEnabled}
+              onToggleShapeAssist={handleToggleShapeAssist}
               mode={mode}
             />
           ) : null

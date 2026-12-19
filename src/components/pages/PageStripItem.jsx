@@ -59,7 +59,7 @@ export function PageStripItem({
   const isFullScreen = format === PAGE_FORMATS.FULLSCREEN
   const isLandscape = !isFullScreen && page.orientation === 'landscape'
   const formatLabel = isFullScreen
-    ? 'Full Screen'
+    ? 'InkSpace Page'
     : isLandscape
       ? 'A4 Landscape'
       : 'A4 Portrait'

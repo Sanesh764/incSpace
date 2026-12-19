@@ -155,7 +155,7 @@ export function CanvasProperties({
             Page Format
           </span>
           <span className="mt-0.5 block text-[11px] text-[var(--color-text-muted)]">
-            Full Screen · {logicalWidth || 1280} × {logicalHeight || 720}
+            InkSpace Page · {logicalWidth || 1280} × {logicalHeight || 720}
           </span>
         </div>
       )}
