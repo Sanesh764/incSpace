@@ -37,6 +37,14 @@ import {
 } from '../tools/advancedSelection.js'
 import { applyBrushSettings, isDrawingTool } from '../tools/brushPresets.js'
 import { createCodeBlockObject } from '../tools/codeBlockBuilder.js'
+import { createLibraryShapeObject } from '../tools/shapeLibraryBuilder.js'
+import { createShapeAssistController } from '../tools/shapeRecognition.js'
+import {
+  createSmartConnectorObject,
+  isSmartConnector,
+  syncAllSmartConnectors,
+  syncSmartConnectorsForShape,
+} from '../tools/smartConnector.js'
 import {
   addBinaryTreeChild,
   applyBinaryTreeLayout,
@@ -116,6 +124,7 @@ export function FabricCanvasSurface({
   onStylusTelemetry = null,
   onEditCodeBlock = null,
   snappingSettings = DEFAULT_SNAPPING_SETTINGS,
+  shapeAssistEnabled = false,
   logicalSize = null,
   className = '',
 }) {
@@ -136,6 +145,10 @@ export function FabricCanvasSurface({
   const onStylusTelemetryRef = useRef(onStylusTelemetry)
   const onEditCodeBlockRef = useRef(onEditCodeBlock)
   const snappingSettingsRef = useRef(snappingSettings)
+  const shapeAssistEnabledRef = useRef(shapeAssistEnabled)
+  const shapeAssistControllerRef = useRef(null)
+  const shapeAssistPreviewRafRef = useRef(null)
+  const smartConnectFromRef = useRef(null)
   const dsaGraphStateRef = useRef({
     diagramId: null,
     connectMode: false,
@@ -185,6 +198,13 @@ export function FabricCanvasSurface({
   useEffect(() => {
     snappingSettingsRef.current = snappingSettings
   }, [snappingSettings])
+
+  useEffect(() => {
+    shapeAssistEnabledRef.current = shapeAssistEnabled
+    shapeAssistControllerRef.current?.setEnabled(
+      Boolean(shapeAssistEnabled && isDrawingTool(brushSettings?.activeTool)),
+    )
+  }, [shapeAssistEnabled, brushSettings?.activeTool])
 
   useEffect(() => {
     logicalSizeRef.current = logicalSize
@@ -261,6 +281,7 @@ export function FabricCanvasSurface({
         isRestoringRef.current = true
         try {
           await restoreCanvasState(fabricRef.current, canvasData, () => {
+            syncAllSmartConnectors(fabricRef.current)
             applyBrushSettings(
               fabricRef.current,
               brushSettingsRef.current,
@@ -415,6 +436,108 @@ export function FabricCanvasSurface({
         onSelectionChangeRef.current?.(getSelectedObjectSummary(blockObj))
         onCanvasModifiedRef.current?.({ commitHistory: true })
         return blockObj
+      },
+      insertLibraryShape: (shapeId) => {
+        const c = fabricRef.current
+        if (!c) return null
+        let left = 200
+        let top = 200
+        if (enableViewportNavRef.current) {
+          const vpt = c.viewportTransform ?? [1, 0, 0, 1, 0, 0]
+          const z = c.getZoom() || 1
+          const anchor = lastPointerScenePointRef.current
+          left = anchor ? anchor.x : (-vpt[4] + c.getWidth() / 2) / z
+          top = anchor ? anchor.y : (-vpt[5] + c.getHeight() / 2) / z
+        } else {
+          const boundW = logicalSizeRef.current?.width ?? c.getWidth()
+          const boundH = logicalSizeRef.current?.height ?? c.getHeight()
+          const anchor = lastPointerScenePointRef.current
+          left = anchor ? Math.max(80, Math.min(boundW - 80, anchor.x)) : boundW / 2
+          top = anchor ? Math.max(60, Math.min(boundH - 60, anchor.y)) : boundH / 2
+        }
+
+        const shapeObj = createLibraryShapeObject(shapeId, {
+          left,
+          top,
+          canvasBgColor: canvasBgColorRef.current,
+        })
+        if (!shapeObj) return null
+
+        isSuppressingHistoryRef.current = true
+        try {
+          c.add(shapeObj)
+          shapeObj.setCoords?.()
+          c.setActiveObject(shapeObj)
+          c.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        onActivateSelectToolRef.current?.()
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(shapeObj))
+        onCanvasModifiedRef.current?.({ commitHistory: true })
+        return shapeObj
+      },
+      updateSelectedLibraryShape: (patch = {}) => {
+        const c = fabricRef.current
+        const active = c?.getActiveObject()
+        if (!c || !active) return false
+
+        isSuppressingHistoryRef.current = true
+        try {
+          if (active.inkspaceType === 'library-shape' && 'shapeLabel' in patch) {
+            active.shapeLabel = String(patch.shapeLabel ?? '')
+            const children = active.getObjects?.() ?? []
+            const textChild = children.find((o) => o.type === 'text')
+            if (textChild) {
+              textChild.set('text', active.shapeLabel)
+            }
+            active.setCoords?.()
+          } else if (active.inkspaceType === 'uml-class') {
+            const children = active.getObjects?.() ?? []
+            const texts = children.filter((o) => o.type === 'text')
+            if ('umlClassName' in patch) {
+              active.umlClassName = String(patch.umlClassName ?? '')
+              active.shapeLabel = active.umlClassName
+              texts[0]?.set('text', active.umlClassName)
+            }
+            if ('umlAttributes' in patch) {
+              active.umlAttributes = String(patch.umlAttributes ?? '')
+              texts[1]?.set('text', active.umlAttributes)
+            }
+            if ('umlMethods' in patch) {
+              active.umlMethods = String(patch.umlMethods ?? '')
+              texts[2]?.set('text', active.umlMethods)
+            }
+            active.setCoords?.()
+          } else if (isSmartConnector(active)) {
+            const shapesById = new Map(
+              c.getObjects().filter((o) => o?.shapeId).map((o) => [o.shapeId, o]),
+            )
+            const nextConn = createSmartConnectorObject({
+              connectorId: active.connectorId,
+              fromShape: shapesById.get(active.fromShapeId) ?? null,
+              toShape: shapesById.get(active.toShapeId) ?? null,
+              fromAnchor: active.fromAnchor ?? 'auto',
+              toAnchor: active.toAnchor ?? 'auto',
+              connectorStyle: patch.connectorStyle ?? active.connectorStyle ?? 'straight',
+              arrowStart: patch.arrowStart ?? active.arrowStart ?? 'none',
+              arrowEnd: patch.arrowEnd ?? active.arrowEnd ?? 'arrow',
+              dashed: 'dashed' in patch ? Boolean(patch.dashed) : Boolean(active.dashed),
+              label: 'connectorLabel' in patch ? patch.connectorLabel : (active.connectorLabel ?? ''),
+              strokeColor: active.stroke ?? '#94A3B8',
+              strokeWidth: active.strokeWidth ?? 2,
+            })
+            c.remove(active)
+            c.add(nextConn)
+            c.setActiveObject(nextConn)
+          }
+          c.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(c.getActiveObject()))
+        onCanvasModifiedRef.current?.({ commitHistory: true })
+        return true
       },
       runDsaAction: (action, payload = {}) => {
         const c = fabricRef.current
@@ -605,6 +728,32 @@ export function FabricCanvasSurface({
     }
 
     const handlePathCreated = (event) => {
+      if (shapeAssistPreviewRafRef.current) {
+        window.cancelAnimationFrame(shapeAssistPreviewRafRef.current)
+        shapeAssistPreviewRafRef.current = null
+      }
+      const replacement =
+        shapeAssistControllerRef.current?.consumeForPathCreated(
+          event?.path,
+          brushSettingsRef.current,
+        )
+
+      if (replacement?.vectorObj && event?.path) {
+        const vectorObj = replacement.vectorObj
+        isSuppressingHistoryRef.current = true
+        try {
+          canvas.remove(event.path)
+          canvas.add(vectorObj)
+          vectorObj.setCoords?.()
+          canvas.clearContext(canvas.contextTop)
+          canvas.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        notifyModified({ target: vectorObj }, { commitHistory: true })
+        return
+      }
+
       if (event?.path) {
         markObjectErasable(event.path)
         event.path.set({ selectable: false, evented: false })
@@ -685,6 +834,14 @@ export function FabricCanvasSurface({
           isSuppressingHistoryRef.current = false
         }
       }
+      if (target?.shapeId) {
+        isSuppressingHistoryRef.current = true
+        try {
+          syncSmartConnectorsForShape(canvas, target)
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+      }
     }
 
     const handleObjectModified = (event) => {
@@ -693,6 +850,14 @@ export function FabricCanvasSurface({
         isSuppressingHistoryRef.current = true
         try {
           syncDiagramEdgesForNode(canvas, event.target)
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+      }
+      if (event?.target?.shapeId) {
+        isSuppressingHistoryRef.current = true
+        try {
+          syncSmartConnectorsForShape(canvas, event.target)
         } finally {
           isSuppressingHistoryRef.current = false
         }
@@ -1655,6 +1820,170 @@ export function FabricCanvasSurface({
       canvas.off('mouse:down', handleLassoDown)
       canvas.off('mouse:move', handleLassoMove)
       canvas.off('mouse:up', handleLassoUp)
+    }
+  }, [activeTool])
+
+  // Smart Shape Assist draw-and-hold gesture (Pen / Pencil / Highlighter)
+  useEffect(() => {
+    const canvas = fabricRef.current
+    if (!canvas) {
+      return undefined
+    }
+
+    const drawRecognizedPreview = (recognized) => {
+      if (shapeAssistPreviewRafRef.current) {
+        window.cancelAnimationFrame(shapeAssistPreviewRafRef.current)
+      }
+      shapeAssistPreviewRafRef.current = window.requestAnimationFrame(() => {
+        shapeAssistPreviewRafRef.current = null
+        const ctx = canvas.contextTop
+        if (!ctx || !recognized) return
+        const vpt = canvas.viewportTransform ?? [1, 0, 0, 1, 0, 0]
+        const z = Math.max(0.1, canvas.getZoom())
+        ctx.save()
+        ctx.transform(vpt[0], vpt[1], vpt[2], vpt[3], vpt[4], vpt[5])
+        ctx.strokeStyle = '#71D6A3'
+        ctx.lineWidth = 2.5 / z
+        ctx.setLineDash([6 / z, 4 / z])
+        ctx.beginPath()
+        if (recognized.type === 'line' || recognized.type === 'arrow') {
+          ctx.moveTo(recognized.start.x, recognized.start.y)
+          ctx.lineTo(recognized.end.x, recognized.end.y)
+        } else if (recognized.type === 'circle') {
+          ctx.arc(recognized.cx, recognized.cy, recognized.radius, 0, Math.PI * 2)
+        } else if (recognized.type === 'ellipse') {
+          ctx.ellipse(
+            recognized.cx,
+            recognized.cy,
+            recognized.rx,
+            recognized.ry,
+            0,
+            0,
+            Math.PI * 2,
+          )
+        } else {
+          ctx.rect(
+            recognized.left,
+            recognized.top,
+            recognized.width,
+            recognized.height,
+          )
+        }
+        ctx.stroke()
+        ctx.restore()
+      })
+    }
+
+    const clearPreview = () => {
+      if (shapeAssistPreviewRafRef.current) {
+        window.cancelAnimationFrame(shapeAssistPreviewRafRef.current)
+        shapeAssistPreviewRafRef.current = null
+      }
+      canvas.clearContext(canvas.contextTop)
+    }
+
+    const controller = createShapeAssistController({
+      onPreview: drawRecognizedPreview,
+      onClearPreview: clearPreview,
+    })
+    controller.setEnabled(Boolean(shapeAssistEnabled && isDrawingTool(activeTool)))
+    shapeAssistControllerRef.current = controller
+
+    if (!shapeAssistEnabled || !isDrawingTool(activeTool)) {
+      return () => {
+        controller.cancel()
+        if (shapeAssistControllerRef.current === controller) {
+          shapeAssistControllerRef.current = null
+        }
+      }
+    }
+
+    const onDown = (opt) => {
+      if (!opt?.e) return
+      const pt = canvas.getScenePoint(opt.e)
+      controller.onPointerDown(pt)
+    }
+
+    const onMove = (opt) => {
+      if (!opt?.e) return
+      const pt = canvas.getScenePoint(opt.e)
+      controller.onPointerMove(pt, canvas.getZoom())
+    }
+
+    const onUp = () => {
+      controller.onPointerUp()
+    }
+
+    const onCancel = () => {
+      controller.cancel()
+    }
+
+    const upperEl = canvas.upperCanvasEl
+    canvas.on('mouse:down', onDown)
+    canvas.on('mouse:move', onMove)
+    canvas.on('mouse:up', onUp)
+    upperEl?.addEventListener('pointercancel', onCancel)
+    upperEl?.addEventListener('lostpointercapture', onCancel)
+    window.addEventListener('blur', onCancel)
+
+    return () => {
+      controller.cancel()
+      if (shapeAssistControllerRef.current === controller) {
+        shapeAssistControllerRef.current = null
+      }
+      canvas.off('mouse:down', onDown)
+      canvas.off('mouse:move', onMove)
+      canvas.off('mouse:up', onUp)
+      upperEl?.removeEventListener('pointercancel', onCancel)
+      upperEl?.removeEventListener('lostpointercapture', onCancel)
+      window.removeEventListener('blur', onCancel)
+    }
+  }, [activeTool, shapeAssistEnabled])
+
+  // Interactive Smart Connector tool (click source shape -> click target shape)
+  useEffect(() => {
+    const canvas = fabricRef.current
+    if (!canvas || activeTool !== 'smart-connect') {
+      smartConnectFromRef.current = null
+      return undefined
+    }
+
+    const onConnectClick = (opt) => {
+      const target = opt?.target
+      if (!target?.shapeId) return
+      if (!smartConnectFromRef.current) {
+        smartConnectFromRef.current = target
+        canvas.setActiveObject(target)
+        canvas.requestRenderAll()
+        return
+      }
+      if (smartConnectFromRef.current.shapeId !== target.shapeId) {
+        isSuppressingHistoryRef.current = true
+        let conn
+        try {
+          conn = createSmartConnectorObject({
+            fromShape: smartConnectFromRef.current,
+            toShape: target,
+            strokeColor: canvasBgColorRef.current === '#FFFFFF' ? '#334155' : '#94A3B8',
+          })
+          canvas.add(conn)
+          canvas.sendObjectToBack?.(conn)
+          canvas.setActiveObject(conn)
+          canvas.requestRenderAll()
+        } finally {
+          isSuppressingHistoryRef.current = false
+        }
+        smartConnectFromRef.current = null
+        onActivateSelectToolRef.current?.()
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(conn))
+        onCanvasModifiedRef.current?.({ commitHistory: true })
+      }
+    }
+
+    canvas.on('mouse:down', onConnectClick)
+    return () => {
+      smartConnectFromRef.current = null
+      canvas.off('mouse:down', onConnectClick)
     }
   }, [activeTool])
 

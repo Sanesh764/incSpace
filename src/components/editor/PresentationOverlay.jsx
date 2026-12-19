@@ -25,6 +25,7 @@ import {
   Plus,
   Redo2,
   RotateCcw,
+  Shapes,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -80,6 +81,9 @@ export function PresentationOverlay({
   onRedo,
   onInsertImage,
   onOpenCodeBlock,
+  onToggleShapeLibrary,
+  shapeAssistEnabled = false,
+  onToggleShapeAssist,
   penColor,
   onPenColorChange,
   penThickness,
@@ -324,6 +328,34 @@ export function PresentationOverlay({
                 <Code2 className="h-3.5 w-3.5" />
                 <span>Code Block</span>
               </button>
+              {onToggleShapeLibrary && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenPopover(null)
+                    onToggleShapeLibrary()
+                  }}
+                  className="flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+                >
+                  <Shapes className="h-3.5 w-3.5" />
+                  <span>Shape Library</span>
+                </button>
+              )}
+              {onToggleShapeAssist && (
+                <button
+                  type="button"
+                  onClick={() => onToggleShapeAssist(!shapeAssistEnabled)}
+                  className={[
+                    'flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left transition-colors',
+                    shapeAssistEnabled
+                      ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]'
+                      : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)]',
+                  ].join(' ')}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Shape Assist: {shapeAssistEnabled ? 'ON' : 'OFF'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

@@ -37,6 +37,24 @@ export const CUSTOM_SERIALIZATION_PROPS = [
   'nodeSize',
   'edgeColor',
   'edgeThickness',
+  // Shape Library & Smart Connector metadata
+  'shapeId',
+  'shapeCategory',
+  'shapeKind',
+  'shapeLabel',
+  'umlClassName',
+  'umlAttributes',
+  'umlMethods',
+  'connectorId',
+  'fromShapeId',
+  'toShapeId',
+  'fromAnchor',
+  'toAnchor',
+  'connectorStyle',
+  'arrowStart',
+  'arrowEnd',
+  'connectorLabel',
+  'dashed',
 ]
 
 /**

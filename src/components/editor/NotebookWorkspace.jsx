@@ -67,6 +67,7 @@ export function NotebookWorkspace({
   onStylusTelemetry,
   onEditCodeBlock,
   snappingSettings,
+  shapeAssistEnabled,
   onWorkspaceResize,
 }) {
   const workspaceRef = useRef(null)
@@ -174,6 +175,7 @@ export function NotebookWorkspace({
             onStylusTelemetry={onStylusTelemetry}
             onEditCodeBlock={onEditCodeBlock}
             snappingSettings={snappingSettings}
+            shapeAssistEnabled={shapeAssistEnabled}
             logicalSize={{ width: targetLogicalW, height: targetLogicalH }}
             className="absolute inset-0 z-10"
           />
@@ -221,6 +223,7 @@ export function NotebookWorkspace({
           onActivateSelectTool={onActivateSelectTool}
           canvasBgColor={bgColor}
           onClipboardNotice={onClipboardNotice}
+          shapeAssistEnabled={shapeAssistEnabled}
           logicalSize={null}
           className="absolute inset-0 z-10"
         />

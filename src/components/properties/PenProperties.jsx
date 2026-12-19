@@ -32,6 +32,8 @@ export function PenProperties({
   stylusSettings = DEFAULT_STYLUS_SETTINGS,
   stylusTelemetry = null,
   onStylusSettingsChange,
+  shapeAssistEnabled = false,
+  onToggleShapeAssist,
 }) {
   const [isStylusOpen, setIsStylusOpen] = useState(false)
   const [isCalibrationOpen, setIsCalibrationOpen] = useState(false)
@@ -142,6 +144,25 @@ export function PenProperties({
               className="h-1.5 w-full cursor-pointer accent-[var(--color-accent-primary)]"
             />
           </div>
+
+          {onToggleShapeAssist && (
+            <label className="flex cursor-pointer items-center justify-between border-t border-[var(--color-border-subtle)] pt-3 text-xs">
+              <div>
+                <span className="block font-medium text-[var(--color-text-secondary)]">
+                  Smart Shape Assist
+                </span>
+                <span className="text-[11px] text-[var(--color-text-muted)]">
+                  Draw &amp; hold to snap lines/shapes
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(shapeAssistEnabled)}
+                onChange={(e) => onToggleShapeAssist(e.target.checked)}
+                className="h-3.5 w-3.5 cursor-pointer accent-[var(--color-accent-primary)]"
+              />
+            </label>
+          )}
 
           {/* Collapsible Stylus & Tablet Settings */}
           {onStylusSettingsChange && (

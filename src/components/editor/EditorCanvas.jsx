@@ -28,6 +28,7 @@ export function EditorCanvas({
   onStylusTelemetry,
   onEditCodeBlock,
   snappingSettings,
+  shapeAssistEnabled,
   onWorkspaceResize,
 }) {
   if (isPagedNotebookMode(mode)) {
@@ -52,6 +53,7 @@ export function EditorCanvas({
         onStylusTelemetry={onStylusTelemetry}
         onEditCodeBlock={onEditCodeBlock}
         snappingSettings={snappingSettings}
+        shapeAssistEnabled={shapeAssistEnabled}
         onWorkspaceResize={onWorkspaceResize}
       />
     )
@@ -75,6 +77,7 @@ export function EditorCanvas({
       onStylusTelemetry={onStylusTelemetry}
       onEditCodeBlock={onEditCodeBlock}
       snappingSettings={snappingSettings}
+      shapeAssistEnabled={shapeAssistEnabled}
     />
   )
 }

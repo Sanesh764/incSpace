@@ -27,6 +27,8 @@ export function PropertiesPanel({
   stylusSettings,
   stylusTelemetry,
   onStylusSettingsChange,
+  shapeAssistEnabled,
+  onToggleShapeAssist,
   shapeSettings,
   onShapeSettingsChange,
   textSettings,
@@ -45,6 +47,7 @@ export function PropertiesPanel({
   onDuplicateSelected,
   onUpdateSelectedAppearance,
   onEditCodeBlock,
+  onUpdateLibraryShape,
   onRunDsaAction,
   onGroupSelected,
   onUngroupSelected,
@@ -116,6 +119,7 @@ export function PropertiesPanel({
               onDuplicateSelected={onDuplicateSelected}
               onUpdateAppearance={onUpdateSelectedAppearance}
               onEditCodeBlock={onEditCodeBlock}
+              onUpdateLibraryShape={onUpdateLibraryShape}
               onGroupSelected={onGroupSelected}
               onUngroupSelected={onUngroupSelected}
               onAlignSelected={onAlignSelected}
@@ -156,6 +160,8 @@ export function PropertiesPanel({
               stylusSettings={stylusSettings}
               stylusTelemetry={stylusTelemetry}
               onStylusSettingsChange={onStylusSettingsChange}
+              shapeAssistEnabled={shapeAssistEnabled}
+              onToggleShapeAssist={onToggleShapeAssist}
             />
           )}
 
@@ -187,6 +193,7 @@ export function PropertiesPanel({
                 onDuplicateSelected={onDuplicateSelected}
                 onUpdateAppearance={onUpdateSelectedAppearance}
                 onEditCodeBlock={onEditCodeBlock}
+                onUpdateLibraryShape={onUpdateLibraryShape}
                 onGroupSelected={onGroupSelected}
                 onUngroupSelected={onUngroupSelected}
                 onAlignSelected={onAlignSelected}

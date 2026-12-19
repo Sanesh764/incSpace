@@ -78,6 +78,46 @@ export function getSelectedObjectSummary(obj) {
     }
   }
 
+  if (customType === 'library-shape' || customType === 'uml-class') {
+    return {
+      type: customType,
+      left: Math.round(obj.left ?? 0),
+      top: Math.round(obj.top ?? 0),
+      width: Math.round(width),
+      height: Math.round(height),
+      angle: Math.round(obj.angle ?? 0),
+      opacity: Math.round((obj.opacity ?? 1) * 100),
+      isTextLike: false,
+      shapeId: obj.shapeId ?? null,
+      shapeCategory: obj.shapeCategory ?? 'basic',
+      shapeKind: obj.shapeKind ?? '',
+      shapeLabel: obj.shapeLabel ?? '',
+      umlClassName: obj.umlClassName ?? '',
+      umlAttributes: obj.umlAttributes ?? '',
+      umlMethods: obj.umlMethods ?? '',
+    }
+  }
+
+  if (customType === 'smart-connector') {
+    return {
+      type: 'smart-connector',
+      left: Math.round(obj.left ?? 0),
+      top: Math.round(obj.top ?? 0),
+      width: Math.round(width),
+      height: Math.round(height),
+      angle: Math.round(obj.angle ?? 0),
+      isTextLike: false,
+      connectorId: obj.connectorId ?? null,
+      fromShapeId: obj.fromShapeId ?? null,
+      toShapeId: obj.toShapeId ?? null,
+      connectorStyle: obj.connectorStyle ?? 'straight',
+      arrowStart: obj.arrowStart ?? 'none',
+      arrowEnd: obj.arrowEnd ?? 'arrow',
+      dashed: Boolean(obj.dashed),
+      connectorLabel: obj.connectorLabel ?? '',
+    }
+  }
+
   if (customType === 'dsa-node' || customType === 'dsa-edge') {
     return {
       type: customType,

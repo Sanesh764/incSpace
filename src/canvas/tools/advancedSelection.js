@@ -12,6 +12,9 @@ const ATOMIC_GROUP_TYPES = new Set([
   'arrow',
   'dsa-node',
   'dsa-edge',
+  'library-shape',
+  'uml-class',
+  'smart-connector',
 ])
 
 /**

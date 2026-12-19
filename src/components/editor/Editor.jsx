@@ -17,6 +17,7 @@ import { DEFAULT_STYLUS_SETTINGS } from '../../canvas/tools/stylusHelper.js'
 import { computePdfFitZoom } from '../../canvas/pdf/pdfValidation.js'
 import { IMAGE_FILE_ACCEPT } from '../../canvas/tools/imageHelper.js'
 import { DEFAULT_SHAPE_SETTINGS } from '../../canvas/tools/shapeBuilder.js'
+import { preferenceRepository } from '../../database/preferenceRepository.js'
 import { boardService } from '../../services/boardService.js'
 import {
   createManualSaveController,
@@ -48,6 +49,11 @@ import { PdfModeBar } from '../pdf/PdfModeBar.jsx'
 
 const CodeBlockModal = lazy(() =>
   import('./CodeBlockModal.jsx').then((m) => ({ default: m.CodeBlockModal })),
+)
+const ShapeLibraryPanel = lazy(() =>
+  import('./ShapeLibraryPanel.jsx').then((m) => ({
+    default: m.ShapeLibraryPanel,
+  })),
 )
 import { PdfWorkspace } from '../pdf/PdfWorkspace.jsx'
 import { PropertiesPanel } from '../properties/PropertiesPanel.jsx'
@@ -203,6 +209,69 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   const [codeBlockModalData, setCodeBlockModalData] = useState(null)
   const [stylusSettings, setStylusSettings] = useState(DEFAULT_STYLUS_SETTINGS)
   const [snappingSettings, setSnappingSettings] = useState(DEFAULT_SNAPPING_SETTINGS)
+  const [isShapeLibraryOpen, setIsShapeLibraryOpen] = useState(false)
+  const [shapeAssistEnabled, setShapeAssistEnabled] = useState(false)
+  const [favoriteShapeIds, setFavoriteShapeIds] = useState([])
+  const [recentShapeIds, setRecentShapeIds] = useState([])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      preferenceRepository.getPreference('inkspace-shape-assist', false),
+      preferenceRepository.getPreference('inkspace-favorite-shapes', []),
+      preferenceRepository.getPreference('inkspace-recent-shapes', []),
+    ])
+      .then(([assist, favorites, recents]) => {
+        if (!active) return
+        if (typeof assist === 'boolean') setShapeAssistEnabled(assist)
+        if (Array.isArray(favorites)) setFavoriteShapeIds(favorites)
+        if (Array.isArray(recents)) setRecentShapeIds(recents)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleToggleShapeAssist = (nextValue) => {
+    const resolved = Boolean(nextValue)
+    setShapeAssistEnabled(resolved)
+    preferenceRepository
+      .setPreference('inkspace-shape-assist', resolved)
+      .catch(() => {})
+  }
+
+  const handleToggleFavoriteShape = (shapeId) => {
+    if (!shapeId) return
+    setFavoriteShapeIds((prev) => {
+      const next = prev.includes(shapeId)
+        ? prev.filter((id) => id !== shapeId)
+        : [shapeId, ...prev]
+      preferenceRepository
+        .setPreference('inkspace-favorite-shapes', next)
+        .catch(() => {})
+      return next
+    })
+  }
+
+  const handleInsertLibraryShape = (shapeId) => {
+    if (!shapeId) return
+    if (isPdfBoard) {
+      setPdfMode('annotate')
+    }
+    canvasApiRef.current?.insertLibraryShape?.(shapeId)
+    setRecentShapeIds((prev) => {
+      const next = [shapeId, ...prev.filter((id) => id !== shapeId)].slice(
+        0,
+        12,
+      )
+      preferenceRepository
+        .setPreference('inkspace-recent-shapes', next)
+        .catch(() => {})
+      return next
+    })
+    setIsShapeLibraryOpen(false)
+  }
   const [stylusTelemetry, setStylusTelemetry] = useState({
     pointerType: 'mouse',
     hasPressure: false,
@@ -1497,6 +1566,13 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
                 }
                 setCodeBlockModalData({ isEditing: false })
               }}
+              isShapeLibraryOpen={isShapeLibraryOpen}
+              onToggleShapeLibrary={() => {
+                if (isPdfBoard) {
+                  setPdfMode('annotate')
+                }
+                setIsShapeLibraryOpen((prev) => !prev)
+              }}
               mode={mode}
             />
           ) : null
@@ -1593,6 +1669,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
                     setCodeBlockModalData({ ...summary, isEditing: true })
                   }
                   snappingSettings={snappingSettings}
+                  shapeAssistEnabled={shapeAssistEnabled}
                 />
               </div>
             ) : (
@@ -1621,6 +1698,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
                   setCodeBlockModalData({ ...summary, isEditing: true })
                 }
                 snappingSettings={snappingSettings}
+                shapeAssistEnabled={shapeAssistEnabled}
                 onWorkspaceResize={(size) => {
                   workspaceSizeRef.current = size
                 }}
@@ -1692,6 +1770,11 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
               }
               onApplyBulkOpacity={(val) =>
                 canvasApiRef.current?.applyBulkOpacity?.(val)
+              }
+              shapeAssistEnabled={shapeAssistEnabled}
+              onToggleShapeAssist={handleToggleShapeAssist}
+              onUpdateLibraryShape={(patch) =>
+                canvasApiRef.current?.updateSelectedLibraryShape?.(patch)
               }
               snappingSettings={snappingSettings}
               onSnappingSettingsChange={(patch) =>
@@ -1785,6 +1868,15 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
             }
             setCodeBlockModalData({ isEditing: false })
           }}
+          onToggleShapeLibrary={() => {
+            setIsLaserActive(false)
+            if (isPdfBoard) {
+              setPdfMode('annotate')
+            }
+            setIsShapeLibraryOpen((prev) => !prev)
+          }}
+          shapeAssistEnabled={shapeAssistEnabled}
+          onToggleShapeAssist={handleToggleShapeAssist}
           penColor={currentSettings.color}
           onPenColorChange={handleColorChange}
           penThickness={currentSettings.thickness}
@@ -1859,6 +1951,27 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
               })
             }}
             onClose={() => setCodeBlockModalData(null)}
+          />
+        </Suspense>
+      )}
+
+      {isShapeLibraryOpen && (
+        <Suspense fallback={null}>
+          <ShapeLibraryPanel
+            shapeAssistEnabled={shapeAssistEnabled}
+            onToggleShapeAssist={handleToggleShapeAssist}
+            favoriteShapeIds={favoriteShapeIds}
+            recentShapeIds={recentShapeIds}
+            onToggleFavorite={handleToggleFavoriteShape}
+            onInsertShape={handleInsertLibraryShape}
+            onActivateSmartConnect={() => {
+              if (isPdfBoard) {
+                setPdfMode('annotate')
+              }
+              setActiveTool('smart-connect')
+              setIsShapeLibraryOpen(false)
+            }}
+            onClose={() => setIsShapeLibraryOpen(false)}
           />
         </Suspense>
       )}

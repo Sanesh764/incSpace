@@ -42,6 +42,7 @@ export function PdfWorkspace({
   onStylusTelemetry,
   onEditCodeBlock,
   snappingSettings,
+  shapeAssistEnabled,
 }) {
   const workspaceRef = useRef(null)
   const pdfCanvasRef = useRef(null)
@@ -506,6 +507,7 @@ export function PdfWorkspace({
             onStylusTelemetry={onStylusTelemetry}
             onEditCodeBlock={onEditCodeBlock}
             snappingSettings={snappingSettings}
+            shapeAssistEnabled={shapeAssistEnabled}
             logicalSize={logicalSize}
           />
         </div>

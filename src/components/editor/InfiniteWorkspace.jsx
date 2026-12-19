@@ -71,6 +71,7 @@ export function InfiniteWorkspace({
   onStylusTelemetry,
   onEditCodeBlock,
   snappingSettings,
+  shapeAssistEnabled,
 }) {
   const patternStyle = getCanvasPatternStyle(
     paperStyle,
@@ -101,6 +102,7 @@ export function InfiniteWorkspace({
         onStylusTelemetry={onStylusTelemetry}
         onEditCodeBlock={onEditCodeBlock}
         snappingSettings={snappingSettings}
+        shapeAssistEnabled={shapeAssistEnabled}
         className="h-full w-full"
       />
     </div>

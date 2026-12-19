@@ -31,6 +31,7 @@ export function ObjectProperties({
   onDuplicateSelected,
   onUpdateAppearance,
   onEditCodeBlock,
+  onUpdateLibraryShape,
   onGroupSelected,
   onUngroupSelected,
   onAlignSelected,
@@ -414,6 +415,120 @@ export function ObjectProperties({
               <span>Ungroup (Ctrl+Shift+G)</span>
             </button>
           )}
+
+          {(selectedObject.type === 'library-shape' ||
+            selectedObject.type === 'uml-class' ||
+            selectedObject.type === 'smart-connector') &&
+            onUpdateLibraryShape && (
+              <div className="space-y-2 border-t border-[var(--color-border-subtle)] pt-2.5 text-xs">
+                {selectedObject.type === 'library-shape' && (
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] text-[var(--color-text-muted)]">
+                      Shape Label
+                    </span>
+                    <input
+                      type="text"
+                      value={selectedObject.shapeLabel ?? ''}
+                      onChange={(e) =>
+                        onUpdateLibraryShape({ shapeLabel: e.target.value })
+                      }
+                      className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] px-2 py-1 text-xs text-[var(--color-text-primary)]"
+                    />
+                  </label>
+                )}
+                {selectedObject.type === 'uml-class' && (
+                  <>
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] text-[var(--color-text-muted)]">
+                        Class Name
+                      </span>
+                      <input
+                        type="text"
+                        value={selectedObject.umlClassName ?? ''}
+                        onChange={(e) =>
+                          onUpdateLibraryShape({ umlClassName: e.target.value })
+                        }
+                        className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] px-2 py-1 text-xs text-[var(--color-text-primary)]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] text-[var(--color-text-muted)]">
+                        Attributes
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={selectedObject.umlAttributes ?? ''}
+                        onChange={(e) =>
+                          onUpdateLibraryShape({ umlAttributes: e.target.value })
+                        }
+                        className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] px-2 py-1 font-mono text-[11px] text-[var(--color-text-primary)]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] text-[var(--color-text-muted)]">
+                        Methods
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={selectedObject.umlMethods ?? ''}
+                        onChange={(e) =>
+                          onUpdateLibraryShape({ umlMethods: e.target.value })
+                        }
+                        className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] px-2 py-1 font-mono text-[11px] text-[var(--color-text-primary)]"
+                      />
+                    </label>
+                  </>
+                )}
+                {selectedObject.type === 'smart-connector' && (
+                  <>
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] text-[var(--color-text-muted)]">
+                        Connector Label
+                      </span>
+                      <input
+                        type="text"
+                        value={selectedObject.connectorLabel ?? ''}
+                        onChange={(e) =>
+                          onUpdateLibraryShape({ connectorLabel: e.target.value })
+                        }
+                        placeholder="e.g. HTTP, 1:N, Yes"
+                        className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-surface-primary)] px-2 py-1 text-xs text-[var(--color-text-primary)]"
+                      />
+                    </label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {['straight', 'elbow', 'curved'].map((styleId) => (
+                        <button
+                          key={styleId}
+                          type="button"
+                          onClick={() =>
+                            onUpdateLibraryShape({ connectorStyle: styleId })
+                          }
+                          className={[
+                            'rounded-[var(--radius-sm)] border py-1 text-[11px] capitalize',
+                            selectedObject.connectorStyle === styleId
+                              ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]'
+                              : 'border-[var(--color-border-default)] bg-[var(--color-surface-primary)] text-[var(--color-text-secondary)]',
+                          ].join(' ')}
+                        >
+                          {styleId}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="flex cursor-pointer items-center justify-between">
+                      <span className="text-[var(--color-text-secondary)]">Dashed Line</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedObject.dashed)}
+                        onChange={(e) =>
+                          onUpdateLibraryShape({ dashed: e.target.checked })
+                        }
+                        className="accent-[var(--color-accent-primary)]"
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
 
           {selectedObject.type === 'code-block' && (
             <div className="grid grid-cols-2 gap-1.5">

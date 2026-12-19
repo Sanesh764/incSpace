@@ -17,6 +17,8 @@ export function DrawingToolbar({
   onSelectTool,
   onInsertImage,
   onOpenCodeBlock,
+  onToggleShapeLibrary,
+  isShapeLibraryOpen = false,
   mode = 'notebook',
 }) {
   const [isDsaMenuOpen, setIsDsaMenuOpen] = useState(false)
@@ -47,7 +49,10 @@ export function DrawingToolbar({
           tool.id === 'dsa-diagrams' &&
           typeof activeTool === 'string' &&
           activeTool.startsWith('dsa-')
-        const isActive = activeTool === tool.id || isDsaActive
+        const isActive =
+          activeTool === tool.id ||
+          isDsaActive ||
+          (tool.id === 'shapes-library' && isShapeLibraryOpen)
         const isDisabled = !tool.enabled || (tool.id === 'pan' && mode !== 'canvas')
 
         if (tool.id === 'dsa-diagrams') {
@@ -133,6 +138,10 @@ export function DrawingToolbar({
                 }
                 if (tool.id === 'code-block') {
                   onOpenCodeBlock?.()
+                  return
+                }
+                if (tool.id === 'shapes-library') {
+                  onToggleShapeLibrary?.()
                   return
                 }
                 onSelectTool(isActive ? null : tool.id)
