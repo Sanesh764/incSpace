@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Clock, FolderKanban, HardDrive, Star, X } from 'lucide-react'
+import { Archive, Clock, FolderKanban, HardDrive, Star, X } from 'lucide-react'
 import { getStorageEstimate } from '../../database/db.js'
 import { BrandMark } from '../common/BrandMark.jsx'
 
@@ -12,7 +12,13 @@ const NAV_ITEMS = [
 /**
  * Left navigation sidebar with responsive mobile drawer support.
  */
-export function Sidebar({ activeSection, onSelectSection, isOpen, onClose }) {
+export function Sidebar({
+  activeSection,
+  onSelectSection,
+  onOpenBackup,
+  isOpen,
+  onClose,
+}) {
   const [storageLabel, setStorageLabel] = useState('Stored in IndexedDB')
 
   useEffect(() => {
@@ -88,8 +94,21 @@ export function Sidebar({ activeSection, onSelectSection, isOpen, onClose }) {
           })}
         </nav>
 
-        {/* Local workspace indicator */}
-        <div className="border-t border-[var(--color-border-subtle)] p-4">
+        {/* Local workspace indicator & Backup */}
+        <div className="space-y-2.5 border-t border-[var(--color-border-subtle)] p-4">
+          {onOpenBackup && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenBackup()
+                onClose()
+              }}
+              className="flex w-full items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-surface-secondary)] px-3 py-2 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-hover)]"
+            >
+              <Archive className="h-3.5 w-3.5 text-[var(--color-accent-primary)]" />
+              <span>Backup &amp; Restore</span>
+            </button>
+          )}
           <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-surface-secondary)] px-3 py-2.5">
             <HardDrive
               className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-text-muted)]"

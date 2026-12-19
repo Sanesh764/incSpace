@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import {
   PDF_FILE_ACCEPT,
@@ -18,6 +18,12 @@ import { DeleteBoardDialog } from './DeleteBoardDialog.jsx'
 import { RecentBoards } from './RecentBoards.jsx'
 import { Sidebar } from './Sidebar.jsx'
 
+const BackupRestoreModal = lazy(() =>
+  import('./BackupRestoreModal.jsx').then((m) => ({
+    default: m.BackupRestoreModal,
+  })),
+)
+
 const SECTION_TITLES = {
   all: 'All Boards',
   recent: 'Recent',
@@ -36,6 +42,7 @@ export function Dashboard({ theme, onThemeChange, onOpenBoardData }) {
   const [storageError, setStorageError] = useState(null)
   const [pendingDeleteBoardId, setPendingDeleteBoardId] = useState(null)
   const [isImportingPdf, setIsImportingPdf] = useState(false)
+  const [isBackupOpen, setIsBackupOpen] = useState(false)
   const pdfInputRef = useRef(null)
 
   async function refreshBoards() {
@@ -208,6 +215,7 @@ export function Dashboard({ theme, onThemeChange, onOpenBoardData }) {
       <Sidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}
+        onOpenBackup={() => setIsBackupOpen(true)}
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
       />
@@ -283,6 +291,16 @@ export function Dashboard({ theme, onThemeChange, onOpenBoardData }) {
           onConfirm={handleConfirmDeleteBoard}
           onCancel={() => setPendingDeleteBoardId(null)}
         />
+      )}
+
+      {isBackupOpen && (
+        <Suspense fallback={null}>
+          <BackupRestoreModal
+            boards={boards}
+            onRestored={refreshBoards}
+            onClose={() => setIsBackupOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   )

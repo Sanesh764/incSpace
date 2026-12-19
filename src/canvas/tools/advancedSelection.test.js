@@ -22,6 +22,9 @@ function createMockInteractiveCanvas(initialObjects = []) {
       active = obj
     },
     discardActiveObject: () => {
+      if (active && typeof active.removeAll === 'function') {
+        active.removeAll()
+      }
       active = null
     },
     add: (...items) => {
@@ -106,11 +109,14 @@ test('alignSelectedObjects aligns and distributes objects relative to selection 
 
   canvas.setActiveObject(new ActiveSelection([a, b, c], { canvas }))
   assert.equal(alignSelectedObjects(canvas, 'left'), true)
+  canvas.discardActiveObject()
   assert.equal(a.left, 20)
   assert.equal(b.left, 20)
   assert.equal(c.left, 20)
 
+  canvas.setActiveObject(new ActiveSelection([a, b, c], { canvas }))
   assert.equal(alignSelectedObjects(canvas, 'top'), true)
+  canvas.discardActiveObject()
   assert.equal(a.top, 10)
   assert.equal(b.top, 10)
   assert.equal(c.top, 10)
@@ -118,7 +124,9 @@ test('alignSelectedObjects aligns and distributes objects relative to selection 
   a.set({ left: 0 })
   b.set({ left: 30 })
   c.set({ left: 200 })
+  canvas.setActiveObject(new ActiveSelection([a, b, c], { canvas }))
   assert.equal(alignSelectedObjects(canvas, 'distribute-h'), true)
+  canvas.discardActiveObject()
   assert.equal(b.left, 100)
 })
 
