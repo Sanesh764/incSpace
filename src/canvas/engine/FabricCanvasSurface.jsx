@@ -123,6 +123,7 @@ export function FabricCanvasSurface({
   onClipboardNotice = null,
   onStylusTelemetry = null,
   onEditCodeBlock = null,
+  onCanvasError = null,
   snappingSettings = DEFAULT_SNAPPING_SETTINGS,
   shapeAssistEnabled = false,
   logicalSize = null,
@@ -144,6 +145,7 @@ export function FabricCanvasSurface({
   const onClipboardNoticeRef = useRef(onClipboardNotice)
   const onStylusTelemetryRef = useRef(onStylusTelemetry)
   const onEditCodeBlockRef = useRef(onEditCodeBlock)
+  const onCanvasErrorRef = useRef(onCanvasError)
   const snappingSettingsRef = useRef(snappingSettings)
   const shapeAssistEnabledRef = useRef(shapeAssistEnabled)
   const shapeAssistControllerRef = useRef(null)
@@ -165,6 +167,8 @@ export function FabricCanvasSurface({
   const resetPanInteractionRef = useRef(null)
   const isRestoringRef = useRef(false)
   const isSuppressingHistoryRef = useRef(false)
+  const isSerializingRef = useRef(false)
+  const isHandlingObjectModifiedRef = useRef(false)
   const editingTextSessionRef = useRef(null)
   const lastPointerScenePointRef = useRef(null)
   const externalPasteStateRef = useRef({ text: null, count: 0 })
@@ -194,6 +198,10 @@ export function FabricCanvasSurface({
   useEffect(() => {
     onEditCodeBlockRef.current = onEditCodeBlock
   }, [onEditCodeBlock])
+
+  useEffect(() => {
+    onCanvasErrorRef.current = onCanvasError
+  }, [onCanvasError])
 
   useEffect(() => {
     snappingSettingsRef.current = snappingSettings
@@ -275,7 +283,20 @@ export function FabricCanvasSurface({
     fabricRef.current = canvas
 
     onCanvasReadyRef.current?.({
-      getSnapshot: (options) => serializeCanvasState(fabricRef.current, options),
+      getSnapshot: () => {
+        if (!fabricRef.current || isSerializingRef.current) {
+          return null
+        }
+        isSerializingRef.current = true
+        try {
+          return serializeCanvasState(fabricRef.current)
+        } catch (err) {
+          onCanvasErrorRef.current?.(err, 'snapshot')
+          return null
+        } finally {
+          isSerializingRef.current = false
+        }
+      },
       isEditingText: () => Boolean(fabricRef.current?.getActiveObject()?.isEditing),
       loadSnapshot: async (canvasData) => {
         isRestoringRef.current = true
@@ -638,6 +659,9 @@ export function FabricCanvasSurface({
         let group = null
         try {
           group = groupSelectedObjects(c)
+        } catch (err) {
+          onCanvasErrorRef.current?.(err, 'group')
+          return null
         } finally {
           isSuppressingHistoryRef.current = false
         }
@@ -654,6 +678,9 @@ export function FabricCanvasSurface({
         let items = []
         try {
           items = ungroupSelectedObject(c)
+        } catch (err) {
+          onCanvasErrorRef.current?.(err, 'ungroup')
+          return []
         } finally {
           isSuppressingHistoryRef.current = false
         }
@@ -845,25 +872,39 @@ export function FabricCanvasSurface({
     }
 
     const handleObjectModified = (event) => {
-      canvas.clearContext(canvas.contextTop)
-      if (isDsaNode(event?.target)) {
-        isSuppressingHistoryRef.current = true
-        try {
-          syncDiagramEdgesForNode(canvas, event.target)
-        } finally {
-          isSuppressingHistoryRef.current = false
-        }
+      if (
+        isRestoringRef.current ||
+        isHandlingObjectModifiedRef.current ||
+        event?.target?.inkspacePreview
+      ) {
+        return
       }
-      if (event?.target?.shapeId) {
-        isSuppressingHistoryRef.current = true
-        try {
-          syncSmartConnectorsForShape(canvas, event.target)
-        } finally {
-          isSuppressingHistoryRef.current = false
+      isHandlingObjectModifiedRef.current = true
+      try {
+        canvas.clearContext(canvas.contextTop)
+        if (isDsaNode(event?.target)) {
+          isSuppressingHistoryRef.current = true
+          try {
+            syncDiagramEdgesForNode(canvas, event.target)
+          } finally {
+            isSuppressingHistoryRef.current = false
+          }
         }
+        if (event?.target?.shapeId) {
+          isSuppressingHistoryRef.current = true
+          try {
+            syncSmartConnectorsForShape(canvas, event.target)
+          } finally {
+            isSuppressingHistoryRef.current = false
+          }
+        }
+        syncSelection()
+        notifyModified(event, { commitHistory: true })
+      } catch (err) {
+        onCanvasErrorRef.current?.(err, 'object:modified')
+      } finally {
+        isHandlingObjectModifiedRef.current = false
       }
-      syncSelection()
-      notifyModified(event, { commitHistory: true })
     }
 
     const handleMouseDblClick = (opt) => {
@@ -1803,11 +1844,15 @@ export function FabricCanvasSurface({
       const pts = lassoPoints
       lassoPoints = null
       canvas.clearContext(canvas.contextTop)
-      const selected = selectObjectsInLasso(canvas, pts)
-      if (selected.length > 0) {
-        onActivateSelectToolRef.current?.()
+      try {
+        const selected = selectObjectsInLasso(canvas, pts)
+        if (selected.length > 0) {
+          onActivateSelectToolRef.current?.()
+        }
+        onSelectionChangeRef.current?.(getSelectedObjectSummary(canvas.getActiveObject()))
+      } catch (err) {
+        onCanvasErrorRef.current?.(err, 'lasso')
       }
-      onSelectionChangeRef.current?.(getSelectedObjectSummary(canvas.getActiveObject()))
     }
 
     canvas.on('mouse:down', handleLassoDown)

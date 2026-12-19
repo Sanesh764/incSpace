@@ -68,6 +68,7 @@ export function NotebookWorkspace({
   onEditCodeBlock,
   snappingSettings,
   shapeAssistEnabled,
+  onCanvasError,
   onWorkspaceResize,
 }) {
   const workspaceRef = useRef(null)
@@ -176,6 +177,7 @@ export function NotebookWorkspace({
             onEditCodeBlock={onEditCodeBlock}
             snappingSettings={snappingSettings}
             shapeAssistEnabled={shapeAssistEnabled}
+            onCanvasError={onCanvasError}
             logicalSize={{ width: targetLogicalW, height: targetLogicalH }}
             className="absolute inset-0 z-10"
           />
@@ -224,6 +226,7 @@ export function NotebookWorkspace({
           canvasBgColor={bgColor}
           onClipboardNotice={onClipboardNotice}
           shapeAssistEnabled={shapeAssistEnabled}
+          onCanvasError={onCanvasError}
           logicalSize={null}
           className="absolute inset-0 z-10"
         />

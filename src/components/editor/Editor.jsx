@@ -676,13 +676,111 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   const historyScopeKey =
     isPagedNotebook || isPdfBoard ? (activePage?.id ?? 'page-0') : 'infinite'
 
+  const lastValidSnapshotRef = useRef(null)
+  const historyFaultRef = useRef({ halted: false, lastMessage: '', lastTime: 0 })
+  const [recoveryNotice, setRecoveryNotice] = useState(null)
+
+  function reportRecoverableEditorError(err, source = 'editor') {
+    try {
+      const msg =
+        err?.message ||
+        (typeof err === 'string' ? err : 'Unexpected canvas operation error.')
+      const now = Date.now()
+      const fault = historyFaultRef.current
+      if (fault.lastMessage === msg && now - fault.lastTime < 2500) {
+        return
+      }
+      fault.lastMessage = msg
+      fault.lastTime = now
+      if (
+        source === 'snapshot' ||
+        source === 'object:modified' ||
+        err instanceof RangeError ||
+        /Maximum call stack/i.test(msg)
+      ) {
+        fault.halted = true
+      }
+      setRecoveryNotice({
+        message: `Canvas operation interrupted (${source}): ${msg}`,
+        hasBackupSnapshot: Boolean(lastValidSnapshotRef.current),
+      })
+    } catch {
+      // Never allow error reporting itself to throw
+    }
+  }
+
+  async function handleRecoverLastValidSnapshot() {
+    const valid = lastValidSnapshotRef.current
+    historyFaultRef.current.halted = false
+    historyFaultRef.current.lastMessage = ''
+    setRecoveryNotice(null)
+    if (valid && canvasApiRef.current?.loadSnapshot) {
+      isApplyingHistoryRef.current = true
+      try {
+        await canvasApiRef.current.loadSnapshot(valid)
+      } catch {
+        // Keep notice dismissed; user can still use Back or Reopen Saved
+      } finally {
+        isApplyingHistoryRef.current = false
+      }
+    }
+  }
+
+  useEffect(() => {
+    const isEditorOriginError = (err, message = '') => {
+      if (err instanceof RangeError || /Maximum call stack/i.test(message)) {
+        return true
+      }
+      const stack = String(err?.stack || '')
+      return /fabric|canvasSnapshot|FabricCanvasSurface|advancedSelection|historyManager|Editor\.jsx/i.test(
+        `${message}\n${stack}`,
+      )
+    }
+
+    const onWindowError = (event) => {
+      try {
+        const msg = String(event?.message || event?.error?.message || '')
+        if (isEditorOriginError(event?.error, msg)) {
+          reportRecoverableEditorError(event?.error || msg, 'runtime')
+        }
+      } catch {
+        // Never throw inside global error listener
+      }
+    }
+
+    const onUnhandledRejection = (event) => {
+      try {
+        const reason = event?.reason
+        const msg = String(reason?.message || reason || '')
+        if (isEditorOriginError(reason, msg)) {
+          reportRecoverableEditorError(reason, 'async')
+        }
+      } catch {
+        // Never throw inside global rejection listener
+      }
+    }
+
+    window.addEventListener('error', onWindowError)
+    window.addEventListener('unhandledrejection', onUnhandledRejection)
+    return () => {
+      window.removeEventListener('error', onWindowError)
+      window.removeEventListener('unhandledrejection', onUnhandledRejection)
+    }
+  }, [])
+
   function buildHistoryEntry(overrides = {}) {
+    const hasExplicitCanvasData = 'canvasData' in overrides
+    const captured = hasExplicitCanvasData
+      ? overrides.canvasData
+      : (canvasApiRef.current?.getSnapshot({ preserveSelection: true }) ?? null)
+
+    if (captured && typeof captured === 'object') {
+      lastValidSnapshotRef.current = captured
+    }
+
     return {
-      canvasData:
-        'canvasData' in overrides
-          ? overrides.canvasData
-          : (canvasApiRef.current?.getSnapshot({ preserveSelection: true }) ??
-            null),
+      canvasData: captured,
+      _snapshotFailed: !hasExplicitCanvasData && captured === null,
       backgroundColor:
         'backgroundColor' in overrides
           ? overrides.backgroundColor
@@ -703,18 +801,31 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   function handleCanvasModified(options = {}) {
     markDirty()
     const shouldCommit = options?.commitHistory !== false
-    if (!shouldCommit || isApplyingHistoryRef.current) {
+    if (
+      !shouldCommit ||
+      isApplyingHistoryRef.current ||
+      historyFaultRef.current.halted
+    ) {
       return
     }
-    const nextStatus = historyManager.recordCanvas(
-      historyScopeKey,
-      buildHistoryEntry(),
-      { useTimeline: isPagedNotebook },
-    )
-    setHistoryStatus({
-      canUndo: nextStatus.canUndo,
-      canRedo: nextStatus.canRedo,
-    })
+    try {
+      const entry = buildHistoryEntry()
+      if (entry._snapshotFailed) {
+        return
+      }
+      delete entry._snapshotFailed
+      const nextStatus = historyManager.recordCanvas(
+        historyScopeKey,
+        entry,
+        { useTimeline: isPagedNotebook },
+      )
+      setHistoryStatus({
+        canUndo: nextStatus.canUndo,
+        canRedo: nextStatus.canRedo,
+      })
+    } catch (err) {
+      reportRecoverableEditorError(err, 'history')
+    }
   }
 
   async function applyHistoryTransition(direction) {
@@ -1670,6 +1781,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
                   }
                   snappingSettings={snappingSettings}
                   shapeAssistEnabled={shapeAssistEnabled}
+                  onCanvasError={reportRecoverableEditorError}
                 />
               </div>
             ) : (
@@ -1699,6 +1811,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
                 }
                 snappingSettings={snappingSettings}
                 shapeAssistEnabled={shapeAssistEnabled}
+                onCanvasError={reportRecoverableEditorError}
                 onWorkspaceResize={(size) => {
                   workspaceSizeRef.current = size
                 }}
@@ -1987,6 +2100,35 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
           }}
           onCancel={() => setShowUnsavedDialog(false)}
         />
+      )}
+      {recoveryNotice && (
+        <div
+          role="alert"
+          className="fixed top-16 left-1/2 z-50 flex max-w-lg -translate-x-1/2 items-center gap-3 rounded-lg border border-amber-500/40 bg-[var(--color-surface-elevated)] px-4 py-2.5 text-xs text-[var(--color-text-primary)] shadow-[var(--shadow-md)]"
+        >
+          <span className="min-w-0 flex-1 truncate">
+            {recoveryNotice.message}
+          </span>
+          {recoveryNotice.hasBackupSnapshot && (
+            <button
+              type="button"
+              onClick={handleRecoverLastValidSnapshot}
+              className="shrink-0 rounded bg-[var(--color-accent-primary)] px-2.5 py-1 font-medium text-neutral-950 hover:opacity-90"
+            >
+              Restore Last Valid
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              historyFaultRef.current.halted = false
+              setRecoveryNotice(null)
+            }}
+            className="shrink-0 rounded border border-[var(--color-border-default)] px-2 py-1 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+          >
+            Dismiss
+          </button>
+        </div>
       )}
       {clipboardNotice && (
         <div

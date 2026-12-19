@@ -37,7 +37,7 @@ test('serializeCanvasState exits active text editing and includes custom props',
 
   const snapshot = serializeCanvasState(mockCanvas)
   assert.equal(exited, true)
-  assert.equal(discarded, true)
+  assert.equal(discarded, false)
   assert.deepEqual(capturedProps, CUSTOM_SERIALIZATION_PROPS)
   assert.equal(snapshot.objects[0].inkspaceType, 'sticky-note')
 })

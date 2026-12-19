@@ -72,6 +72,7 @@ export function InfiniteWorkspace({
   onEditCodeBlock,
   snappingSettings,
   shapeAssistEnabled,
+  onCanvasError,
 }) {
   const patternStyle = getCanvasPatternStyle(
     paperStyle,
@@ -103,6 +104,7 @@ export function InfiniteWorkspace({
         onEditCodeBlock={onEditCodeBlock}
         snappingSettings={snappingSettings}
         shapeAssistEnabled={shapeAssistEnabled}
+        onCanvasError={onCanvasError}
         className="h-full w-full"
       />
     </div>

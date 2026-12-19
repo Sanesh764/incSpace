@@ -1,5 +1,3 @@
-import { ActiveSelection } from 'fabric'
-
 export const CUSTOM_SERIALIZATION_PROPS = [
   'inkspaceType',
   'erasable',
@@ -57,43 +55,35 @@ export const CUSTOM_SERIALIZATION_PROPS = [
   'dashed',
 ]
 
+const activeSerializations = new WeakSet()
+
 /**
- * Captures a serializable JSON snapshot of the Fabric canvas,
- * committing any active text edit and preserving custom InkSpace properties.
+ * Captures a serializable JSON snapshot of the Fabric canvas without mutating
+ * selection state, firing deselection events, or re-entering recursively.
  */
-export function serializeCanvasState(
-  canvas,
-  { preserveSelection = false } = {},
-) {
-  if (!canvas) {
+export function serializeCanvasState(canvas) {
+  if (!canvas || activeSerializations.has(canvas)) {
     return null
   }
 
-  const active = canvas.getActiveObject?.()
-  if (active?.isEditing && typeof active.exitEditing === 'function') {
-    active.exitEditing()
-    canvas.requestRenderAll?.()
+  activeSerializations.add(canvas)
+  try {
+    const active = canvas.getActiveObject?.()
+    if (active?.isEditing && typeof active.exitEditing === 'function') {
+      active.exitEditing()
+      canvas.requestRenderAll?.()
+    }
+
+    const serialized = canvas.toObject(CUSTOM_SERIALIZATION_PROPS)
+    if (serialized && Array.isArray(serialized.objects)) {
+      serialized.objects = serialized.objects.filter(
+        (obj) => String(obj?.type || '').toLowerCase() !== 'activeselection',
+      )
+    }
+    return serialized
+  } finally {
+    activeSerializations.delete(canvas)
   }
-
-  const isMultiSelection =
-    active?.type === 'activeselection' || active instanceof ActiveSelection
-  const selectedMembers =
-    preserveSelection && isMultiSelection && typeof active.getObjects === 'function'
-      ? active.getObjects().slice()
-      : null
-
-  if (!preserveSelection || isMultiSelection) {
-    canvas.discardActiveObject?.()
-  }
-
-  const serialized = canvas.toObject(CUSTOM_SERIALIZATION_PROPS)
-
-  if (selectedMembers && selectedMembers.length > 1) {
-    const restoredSelection = new ActiveSelection(selectedMembers, { canvas })
-    canvas.setActiveObject?.(restoredSelection)
-  }
-
-  return serialized
 }
 
 /**

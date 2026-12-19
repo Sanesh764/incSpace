@@ -43,6 +43,7 @@ export function PdfWorkspace({
   onEditCodeBlock,
   snappingSettings,
   shapeAssistEnabled,
+  onCanvasError,
 }) {
   const workspaceRef = useRef(null)
   const pdfCanvasRef = useRef(null)
@@ -508,6 +509,7 @@ export function PdfWorkspace({
             onEditCodeBlock={onEditCodeBlock}
             snappingSettings={snappingSettings}
             shapeAssistEnabled={shapeAssistEnabled}
+            onCanvasError={onCanvasError}
             logicalSize={logicalSize}
           />
         </div>

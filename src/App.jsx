@@ -1,6 +1,8 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { BrandMark, InkSpaceIcon } from './components/common/BrandMark.jsx'
 import { Dashboard } from './components/dashboard/Dashboard.jsx'
+import { EditorErrorBoundary } from './components/editor/EditorErrorBoundary.jsx'
+import { boardService } from './services/boardService.js'
 import { applyTheme, getInitialTheme } from './utils/theme.js'
 
 const Editor = lazy(() =>
@@ -45,24 +47,47 @@ function EditorLoadingShell({ boardName }) {
 export default function App() {
   const [theme, setTheme] = useState(getInitialTheme)
   const [activeBoardData, setActiveBoardData] = useState(null)
+  const [editorRecoveryKey, setEditorRecoveryKey] = useState(0)
 
   useEffect(() => {
     applyTheme(theme)
   }, [theme])
 
   if (activeBoardData) {
+    const boardId = activeBoardData.board?.id
     return (
-      <Suspense
-        fallback={<EditorLoadingShell boardName={activeBoardData.board?.name} />}
+      <EditorErrorBoundary
+        boardName={activeBoardData.board?.name}
+        onBack={() => setActiveBoardData(null)}
+        onRecover={() => setEditorRecoveryKey((k) => k + 1)}
+        onReloadSaved={
+          boardId
+            ? async () => {
+                try {
+                  const fresh = await boardService.getBoard(boardId)
+                  if (fresh) {
+                    setActiveBoardData(fresh)
+                    setEditorRecoveryKey((k) => k + 1)
+                  }
+                } catch {
+                  setEditorRecoveryKey((k) => k + 1)
+                }
+              }
+            : null
+        }
       >
-        <Editor
-          key={activeBoardData.board.id}
-          initialBoardData={activeBoardData}
-          theme={theme}
-          onThemeChange={setTheme}
-          onBack={() => setActiveBoardData(null)}
-        />
-      </Suspense>
+        <Suspense
+          fallback={<EditorLoadingShell boardName={activeBoardData.board?.name} />}
+        >
+          <Editor
+            key={`${activeBoardData.board.id}-${editorRecoveryKey}`}
+            initialBoardData={activeBoardData}
+            theme={theme}
+            onThemeChange={setTheme}
+            onBack={() => setActiveBoardData(null)}
+          />
+        </Suspense>
+      </EditorErrorBoundary>
     )
   }
 

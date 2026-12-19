@@ -29,6 +29,7 @@ export function EditorCanvas({
   onEditCodeBlock,
   snappingSettings,
   shapeAssistEnabled,
+  onCanvasError,
   onWorkspaceResize,
 }) {
   if (isPagedNotebookMode(mode)) {
@@ -54,6 +55,7 @@ export function EditorCanvas({
         onEditCodeBlock={onEditCodeBlock}
         snappingSettings={snappingSettings}
         shapeAssistEnabled={shapeAssistEnabled}
+        onCanvasError={onCanvasError}
         onWorkspaceResize={onWorkspaceResize}
       />
     )
@@ -78,6 +80,7 @@ export function EditorCanvas({
       onEditCodeBlock={onEditCodeBlock}
       snappingSettings={snappingSettings}
       shapeAssistEnabled={shapeAssistEnabled}
+      onCanvasError={onCanvasError}
     />
   )
 }
