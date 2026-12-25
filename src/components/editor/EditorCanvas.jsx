@@ -29,6 +29,7 @@ export function EditorCanvas({
   onEditCodeBlock,
   snappingSettings,
   shapeAssistEnabled,
+  autoExpandEnabled = true,
   onCanvasError,
   onWorkspaceResize,
 }) {
@@ -80,6 +81,7 @@ export function EditorCanvas({
       onEditCodeBlock={onEditCodeBlock}
       snappingSettings={snappingSettings}
       shapeAssistEnabled={shapeAssistEnabled}
+      autoExpandEnabled={autoExpandEnabled}
       onCanvasError={onCanvasError}
     />
   )

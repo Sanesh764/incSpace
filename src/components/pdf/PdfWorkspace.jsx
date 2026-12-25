@@ -106,7 +106,9 @@ export function PdfWorkspace({
 
     let cancelled = false
     let activeRenderTask = null
+    let activeTextLayer = null
     let renderedPdfPage = null
+    const pdfCanvasEl = pdfCanvasRef.current
 
     async function render() {
       try {
@@ -129,7 +131,7 @@ export function PdfWorkspace({
         onSelectableTextStatus?.(textData.hasSelectableText)
 
         if (textLayerRef.current && textData.textContent) {
-          await renderPdfTextLayer(
+          activeTextLayer = await renderPdfTextLayer(
             pdfPage,
             textLayerRef.current,
             textData.textContent,
@@ -160,7 +162,16 @@ export function PdfWorkspace({
       } catch {
         // Ignore already completed render task
       }
+      try {
+        activeTextLayer?.cancel?.()
+      } catch {
+        // Ignore text layer cancel errors
+      }
       renderedPdfPage?.cleanup?.()
+      if (pdfCanvasEl) {
+        pdfCanvasEl.width = 0
+        pdfCanvasEl.height = 0
+      }
     }
   }, [pdfDoc, pageId, pageIndex, pdfZoom, onSelectableTextStatus, onClipboardNotice])
 

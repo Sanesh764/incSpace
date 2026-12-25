@@ -27,6 +27,8 @@ export function CanvasProperties({
   onOrientationChange,
   snappingSettings,
   onSnappingSettingsChange,
+  autoExpandEnabled = true,
+  onToggleAutoExpand,
 }) {
   const isPagedNotebook = isPagedNotebookMode(mode)
 
@@ -186,6 +188,28 @@ export function CanvasProperties({
               )
             })}
           </div>
+        </div>
+      )}
+
+      {!isPagedNotebook && mode === 'canvas' && onToggleAutoExpand && (
+        <div className="space-y-1.5 border-t border-[var(--color-border-subtle)] pt-3 text-xs">
+          <label className="flex cursor-pointer items-center justify-between text-[var(--color-text-secondary)]">
+            <div>
+              <span className="block font-medium text-[var(--color-text-primary)]">
+                Auto-Expand Workspace
+              </span>
+              <span className="block text-[11px] text-[var(--color-text-muted)]">
+                Grow canvas area automatically near edges
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(autoExpandEnabled)}
+              onChange={(e) => onToggleAutoExpand(e.target.checked)}
+              aria-label="Auto-Expand Workspace"
+              className="h-3.5 w-3.5 shrink-0 accent-[var(--color-accent-primary)]"
+            />
+          </label>
         </div>
       )}
 

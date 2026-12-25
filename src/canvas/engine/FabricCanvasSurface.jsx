@@ -86,10 +86,18 @@ import {
 import { restoreCanvasState, serializeCanvasState } from './canvasSnapshot.js'
 import { createFabricCanvas } from './createFabricCanvas.js'
 import {
+  applyRelativePan,
   computeFitViewportTransform,
   computeSteppedZoom,
   computeWheelZoom,
 } from './viewportHelper.js'
+import {
+  computeBoundsFromObjects,
+  computeEdgeScrollDelta,
+  createInitialWorkspaceBounds,
+  expandBoundsForPoint,
+  expandBoundsForRect,
+} from './workspaceExpansion.js'
 
 function emitViewportState(canvas, callback) {
   if (!canvas || !callback) {
@@ -126,6 +134,8 @@ export function FabricCanvasSurface({
   onCanvasError = null,
   snappingSettings = DEFAULT_SNAPPING_SETTINGS,
   shapeAssistEnabled = false,
+  autoExpandEnabled = true,
+  onWorkspaceBoundsChange = null,
   logicalSize = null,
   className = '',
 }) {
@@ -148,6 +158,9 @@ export function FabricCanvasSurface({
   const onCanvasErrorRef = useRef(onCanvasError)
   const snappingSettingsRef = useRef(snappingSettings)
   const shapeAssistEnabledRef = useRef(shapeAssistEnabled)
+  const autoExpandEnabledRef = useRef(autoExpandEnabled)
+  const onWorkspaceBoundsChangeRef = useRef(onWorkspaceBoundsChange)
+  const workspaceBoundsRef = useRef(null)
   const shapeAssistControllerRef = useRef(null)
   const shapeAssistPreviewRafRef = useRef(null)
   const smartConnectFromRef = useRef(null)
@@ -171,6 +184,13 @@ export function FabricCanvasSurface({
   const isHandlingObjectModifiedRef = useRef(false)
   const editingTextSessionRef = useRef(null)
   const lastPointerScenePointRef = useRef(null)
+  const edgeScrollStateRef = useRef({
+    rafId: null,
+    viewportPt: null,
+    pointerSnapshot: null,
+    lastNativeMoveAt: 0,
+    lastExtendedScenePt: null,
+  })
   const externalPasteStateRef = useRef({ text: null, count: 0 })
   const insertImagesRef = useRef(null)
   const [isDragOver, setIsDragOver] = useState(false)
@@ -213,6 +233,20 @@ export function FabricCanvasSurface({
       Boolean(shapeAssistEnabled && isDrawingTool(brushSettings?.activeTool)),
     )
   }, [shapeAssistEnabled, brushSettings?.activeTool])
+
+  useEffect(() => {
+    autoExpandEnabledRef.current = autoExpandEnabled
+    if (!autoExpandEnabled && edgeScrollStateRef.current.rafId !== null) {
+      window.cancelAnimationFrame(edgeScrollStateRef.current.rafId)
+      edgeScrollStateRef.current.rafId = null
+      edgeScrollStateRef.current.viewportPt = null
+      edgeScrollStateRef.current.pointerSnapshot = null
+    }
+  }, [autoExpandEnabled])
+
+  useEffect(() => {
+    onWorkspaceBoundsChangeRef.current = onWorkspaceBoundsChange
+  }, [onWorkspaceBoundsChange])
 
   useEffect(() => {
     logicalSizeRef.current = logicalSize
@@ -282,7 +316,17 @@ export function FabricCanvasSurface({
     applyBrushSettings(canvas, initialBrushRef.current, brushes)
     fabricRef.current = canvas
 
+    if (enableViewportNavRef.current) {
+      workspaceBoundsRef.current = createInitialWorkspaceBounds({
+        width: initialWidth,
+        height: initialHeight,
+        viewportTransform: canvas.viewportTransform,
+      })
+      onWorkspaceBoundsChangeRef.current?.(workspaceBoundsRef.current)
+    }
+
     onCanvasReadyRef.current?.({
+      getWorkspaceBounds: () => workspaceBoundsRef.current,
       getSnapshot: () => {
         if (!fabricRef.current || isSerializingRef.current) {
           return null
@@ -308,6 +352,19 @@ export function FabricCanvasSurface({
               brushSettingsRef.current,
               brushes,
             )
+            if (enableViewportNavRef.current && fabricRef.current) {
+              const base = createInitialWorkspaceBounds({
+                width: fabricRef.current.getWidth(),
+                height: fabricRef.current.getHeight(),
+                viewportTransform: fabricRef.current.viewportTransform,
+              })
+              const rects = fabricRef.current
+                .getObjects()
+                .filter((o) => o && !o.inkspacePreview)
+                .map((o) => o.getBoundingRect())
+              workspaceBoundsRef.current = computeBoundsFromObjects(rects, base)
+              onWorkspaceBoundsChangeRef.current?.(workspaceBoundsRef.current)
+            }
             onSelectionChangeRef.current?.(null)
           })
         } finally {
@@ -741,6 +798,27 @@ export function FabricCanvasSurface({
       onCanvasModifiedRef.current?.({ commitHistory: shouldCommit })
     }
 
+    const expandWorkspaceForRect = (target) => {
+      if (
+        !enableViewportNavRef.current ||
+        !autoExpandEnabledRef.current ||
+        !workspaceBoundsRef.current ||
+        !target ||
+        target.inkspacePreview ||
+        typeof target.getBoundingRect !== 'function'
+      ) {
+        return
+      }
+      const res = expandBoundsForRect(
+        workspaceBoundsRef.current,
+        target.getBoundingRect(),
+      )
+      if (res.expanded) {
+        workspaceBoundsRef.current = res.bounds
+        onWorkspaceBoundsChangeRef.current?.(res.bounds)
+      }
+    }
+
     const handleObjectAdded = (event) => {
       if (
         isRestoringRef.current ||
@@ -751,6 +829,7 @@ export function FabricCanvasSurface({
       ) {
         return
       }
+      expandWorkspaceForRect(event?.target)
       onCanvasModifiedRef.current?.({ commitHistory: true })
     }
 
@@ -777,6 +856,7 @@ export function FabricCanvasSurface({
         } finally {
           isSuppressingHistoryRef.current = false
         }
+        expandWorkspaceForRect(vectorObj)
         notifyModified({ target: vectorObj }, { commitHistory: true })
         return
       }
@@ -784,6 +864,7 @@ export function FabricCanvasSurface({
       if (event?.path) {
         markObjectErasable(event.path)
         event.path.set({ selectable: false, evented: false })
+        expandWorkspaceForRect(event.path)
       }
       notifyModified(event, { commitHistory: true })
     }
@@ -899,6 +980,7 @@ export function FabricCanvasSurface({
           }
         }
         syncSelection()
+        expandWorkspaceForRect(event?.target)
         notifyModified(event, { commitHistory: true })
       } catch (err) {
         onCanvasErrorRef.current?.(err, 'object:modified')
@@ -972,11 +1054,189 @@ export function FabricCanvasSurface({
       }
     }
 
+    const stopEdgeScroll = () => {
+      const edge = edgeScrollStateRef.current
+      if (edge.rafId !== null) {
+        window.cancelAnimationFrame(edge.rafId)
+        edge.rafId = null
+      }
+      edge.viewportPt = null
+      edge.pointerSnapshot = null
+      edge.lastExtendedScenePt = null
+    }
+
+    const redrawActiveBrushPreview = (brush) => {
+      if (!brush) return
+      if (
+        typeof brush._isVariablePressureStroke === 'function' &&
+        brush._isVariablePressureStroke() &&
+        typeof brush._renderVariablePressurePreview === 'function'
+      ) {
+        brush._renderVariablePressurePreview()
+        return
+      }
+      if (typeof brush._render === 'function') {
+        canvas.clearContext(canvas.contextTop)
+        brush._render()
+      }
+    }
+
+    const stepEdgeScroll = () => {
+      const edge = edgeScrollStateRef.current
+      edge.rafId = null
+      if (
+        !enableViewportNavRef.current ||
+        !autoExpandEnabledRef.current ||
+        !edge.viewportPt ||
+        !edge.pointerSnapshot ||
+        isSpacePanningRef.current ||
+        brushSettingsRef.current?.activeTool === 'pan'
+      ) {
+        stopEdgeScroll()
+        return
+      }
+      const isActivelyDrawing =
+        Boolean(canvas.isDrawingMode && canvas._isCurrentlyDrawing) ||
+        Boolean((edge.pointerSnapshot.buttons ?? 0) > 0 && isShapeTool(brushSettingsRef.current?.activeTool))
+
+      if (!isActivelyDrawing) {
+        stopEdgeScroll()
+        return
+      }
+
+      const delta = computeEdgeScrollDelta(edge.viewportPt, {
+        width: canvas.getWidth(),
+        height: canvas.getHeight(),
+      })
+      if (!delta.active) {
+        stopEdgeScroll()
+        return
+      }
+
+      const nextVpt = applyRelativePan(canvas.viewportTransform, delta.dx, delta.dy)
+      canvas.setViewportTransform(nextVpt)
+      emitViewportState(canvas, onViewportChangeRef.current)
+
+      const snapshot = edge.pointerSnapshot
+      const scenePt = canvas.getScenePoint(snapshot)
+      if (scenePt && Number.isFinite(scenePt.x) && Number.isFinite(scenePt.y)) {
+        lastPointerScenePointRef.current = { x: scenePt.x, y: scenePt.y }
+        if (workspaceBoundsRef.current) {
+          const res = expandBoundsForPoint(workspaceBoundsRef.current, scenePt)
+          if (res.expanded) {
+            workspaceBoundsRef.current = res.bounds
+            onWorkspaceBoundsChangeRef.current?.(res.bounds)
+          }
+        }
+        if (
+          canvas.isDrawingMode &&
+          canvas._isCurrentlyDrawing &&
+          canvas.freeDrawingBrush
+        ) {
+          const now =
+            typeof performance !== 'undefined' ? performance.now() : Date.now()
+          const isNativeIdle = now - edge.lastNativeMoveAt >= 28
+          const minStep = 4 / Math.max(0.1, canvas.getZoom())
+          const prevExt = edge.lastExtendedScenePt
+          const movedEnough =
+            !prevExt ||
+            Math.hypot(scenePt.x - prevExt.x, scenePt.y - prevExt.y) >= minStep
+
+          if (
+            isNativeIdle &&
+            movedEnough &&
+            typeof canvas.freeDrawingBrush.onMouseMove === 'function'
+          ) {
+            edge.lastExtendedScenePt = { x: scenePt.x, y: scenePt.y }
+            canvas.freeDrawingBrush.onMouseMove(scenePt, {
+              e: snapshot,
+              pointer: scenePt,
+            })
+          } else {
+            redrawActiveBrushPreview(canvas.freeDrawingBrush)
+          }
+        }
+      }
+
+      canvas.requestRenderAll()
+      edge.rafId = window.requestAnimationFrame(stepEdgeScroll)
+    }
+
+    const startEdgeScrollIfNeeded = (vpPt, nativeEvent) => {
+      const edge = edgeScrollStateRef.current
+      if (
+        !enableViewportNavRef.current ||
+        !autoExpandEnabledRef.current ||
+        isSpacePanningRef.current ||
+        brushSettingsRef.current?.activeTool === 'pan' ||
+        !vpPt ||
+        !nativeEvent
+      ) {
+        stopEdgeScroll()
+        return
+      }
+      const isActivelyDrawing =
+        Boolean(canvas.isDrawingMode && canvas._isCurrentlyDrawing) ||
+        Boolean((nativeEvent.buttons ?? 0) > 0 && isShapeTool(brushSettingsRef.current?.activeTool))
+
+      if (!isActivelyDrawing) {
+        stopEdgeScroll()
+        return
+      }
+
+      const delta = computeEdgeScrollDelta(vpPt, {
+        width: canvas.getWidth(),
+        height: canvas.getHeight(),
+      })
+      if (!delta.active) {
+        stopEdgeScroll()
+        return
+      }
+
+      edge.viewportPt = { x: vpPt.x, y: vpPt.y }
+      edge.pointerSnapshot = {
+        clientX: nativeEvent.clientX,
+        clientY: nativeEvent.clientY,
+        pointerType: nativeEvent.pointerType,
+        pointerId: nativeEvent.pointerId,
+        pressure: nativeEvent.pressure,
+        tiltX: nativeEvent.tiltX,
+        tiltY: nativeEvent.tiltY,
+        buttons: nativeEvent.buttons ?? 1,
+      }
+      if (edge.rafId === null) {
+        edge.rafId = window.requestAnimationFrame(stepEdgeScroll)
+      }
+    }
+
     const handlePointerTrack = (opt) => {
       if (!opt?.e) return
       const pt = canvas.getScenePoint(opt.e)
       if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
         lastPointerScenePointRef.current = { x: pt.x, y: pt.y }
+        edgeScrollStateRef.current.lastNativeMoveAt =
+          typeof performance !== 'undefined' ? performance.now() : Date.now()
+        edgeScrollStateRef.current.lastExtendedScenePt = { x: pt.x, y: pt.y }
+        if (
+          enableViewportNavRef.current &&
+          autoExpandEnabledRef.current &&
+          workspaceBoundsRef.current &&
+          !isSpacePanningRef.current &&
+          brushSettingsRef.current?.activeTool !== 'pan' &&
+          (canvas.isDrawingMode ||
+            canvas._isCurrentlyDrawing ||
+            (opt.e.buttons ?? 0) > 0)
+        ) {
+          const res = expandBoundsForPoint(workspaceBoundsRef.current, pt)
+          if (res.expanded) {
+            workspaceBoundsRef.current = res.bounds
+            onWorkspaceBoundsChangeRef.current?.(res.bounds)
+          }
+          const vpPt = canvas.getViewportPoint(opt.e)
+          startEdgeScrollIfNeeded(vpPt, opt.e)
+        } else {
+          stopEdgeScroll()
+        }
       }
     }
 
@@ -992,6 +1252,7 @@ export function FabricCanvasSurface({
     }
 
     const handlePointerCancelOrBlur = (event) => {
+      stopEdgeScroll()
       palmGuardRef.current?.reset()
       if (barrelOverrideRef.current) {
         barrelOverrideRef.current = null
@@ -1099,6 +1360,7 @@ export function FabricCanvasSurface({
 
     canvas.on('mouse:move', handlePointerTrack)
     canvas.on('mouse:down', handlePointerTrack)
+    canvas.on('mouse:up', stopEdgeScroll)
     canvas.on('path:created', handlePathCreated)
     canvas.on('object:added', handleObjectAdded)
     canvas.on('selection:created', syncSelection)
@@ -1151,8 +1413,10 @@ export function FabricCanvasSurface({
       upperCanvasEl?.removeEventListener('lostpointercapture', handlePointerCancelOrBlur)
       window.removeEventListener('pointermove', handleSafePointerMove, true)
       window.removeEventListener('blur', handlePointerCancelOrBlur)
+      stopEdgeScroll()
       canvas.off('mouse:move', handlePointerTrack)
       canvas.off('mouse:down', handlePointerTrack)
+      canvas.off('mouse:up', stopEdgeScroll)
       canvas.off('path:created', handlePathCreated)
       canvas.off('object:added', handleObjectAdded)
       canvas.off('selection:created', syncSelection)

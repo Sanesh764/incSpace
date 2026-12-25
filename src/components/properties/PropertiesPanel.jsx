@@ -55,6 +55,8 @@ export function PropertiesPanel({
   onApplyBulkOpacity,
   snappingSettings,
   onSnappingSettingsChange,
+  autoExpandEnabled = true,
+  onToggleAutoExpand,
   canvasBgColor,
   onCanvasBgColorChange,
   paperStyle,
@@ -180,6 +182,8 @@ export function PropertiesPanel({
             onOrientationChange={onPaperOrientationChange}
             snappingSettings={snappingSettings}
             onSnappingSettingsChange={onSnappingSettingsChange}
+            autoExpandEnabled={autoExpandEnabled}
+            onToggleAutoExpand={onToggleAutoExpand}
           />
 
           {activeTool !== 'select' && (

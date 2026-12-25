@@ -45,8 +45,15 @@ import {
   isPresentationShortcut,
 } from '../../utils/presentationHelper.js'
 import { DeletePageDialog } from '../pages/DeletePageDialog.jsx'
-import { PdfModeBar } from '../pdf/PdfModeBar.jsx'
 
+const PdfModeBar = lazy(() =>
+  import('../pdf/PdfModeBar.jsx').then((m) => ({ default: m.PdfModeBar })),
+)
+const PdfWorkspace = lazy(() =>
+  import('../pdf/PdfWorkspace.jsx').then((m) => ({
+    default: m.PdfWorkspace,
+  })),
+)
 const CodeBlockModal = lazy(() =>
   import('./CodeBlockModal.jsx').then((m) => ({ default: m.CodeBlockModal })),
 )
@@ -55,7 +62,6 @@ const ShapeLibraryPanel = lazy(() =>
     default: m.ShapeLibraryPanel,
   })),
 )
-import { PdfWorkspace } from '../pdf/PdfWorkspace.jsx'
 import { PropertiesPanel } from '../properties/PropertiesPanel.jsx'
 import { DrawingToolbar } from '../toolbar/DrawingToolbar.jsx'
 import { EditorCanvas } from './EditorCanvas.jsx'
@@ -211,6 +217,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
   const [snappingSettings, setSnappingSettings] = useState(DEFAULT_SNAPPING_SETTINGS)
   const [isShapeLibraryOpen, setIsShapeLibraryOpen] = useState(false)
   const [shapeAssistEnabled, setShapeAssistEnabled] = useState(false)
+  const [autoExpandEnabled, setAutoExpandEnabled] = useState(true)
   const [favoriteShapeIds, setFavoriteShapeIds] = useState([])
   const [recentShapeIds, setRecentShapeIds] = useState([])
 
@@ -218,12 +225,14 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     let active = true
     Promise.all([
       preferenceRepository.getPreference('inkspace-shape-assist', false),
+      preferenceRepository.getPreference('inkspace-auto-expand', true),
       preferenceRepository.getPreference('inkspace-favorite-shapes', []),
       preferenceRepository.getPreference('inkspace-recent-shapes', []),
     ])
-      .then(([assist, favorites, recents]) => {
+      .then(([assist, autoExpand, favorites, recents]) => {
         if (!active) return
         if (typeof assist === 'boolean') setShapeAssistEnabled(assist)
+        if (typeof autoExpand === 'boolean') setAutoExpandEnabled(autoExpand)
         if (Array.isArray(favorites)) setFavoriteShapeIds(favorites)
         if (Array.isArray(recents)) setRecentShapeIds(recents)
       })
@@ -238,6 +247,14 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
     setShapeAssistEnabled(resolved)
     preferenceRepository
       .setPreference('inkspace-shape-assist', resolved)
+      .catch(() => {})
+  }
+
+  const handleToggleAutoExpand = (nextValue) => {
+    const resolved = Boolean(nextValue)
+    setAutoExpandEnabled(resolved)
+    preferenceRepository
+      .setPreference('inkspace-auto-expand', resolved)
       .catch(() => {})
   }
 
@@ -1693,7 +1710,8 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
         canvas={
           <>
             {isPdfBoard ? (
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <Suspense fallback={null}>
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {!isPresentationMode && (
                   <PdfModeBar
                     pdfMode={pdfMode}
@@ -1786,6 +1804,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
                   onCanvasError={reportRecoverableEditorError}
                 />
               </div>
+              </Suspense>
             ) : (
               <EditorCanvas
                 mode={mode}
@@ -1813,6 +1832,7 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
                 }
                 snappingSettings={snappingSettings}
                 shapeAssistEnabled={shapeAssistEnabled}
+                autoExpandEnabled={autoExpandEnabled}
                 onCanvasError={reportRecoverableEditorError}
                 onWorkspaceResize={(size) => {
                   workspaceSizeRef.current = size
@@ -1895,6 +1915,8 @@ export function Editor({ initialBoardData, theme, onThemeChange, onBack }) {
               onSnappingSettingsChange={(patch) =>
                 setSnappingSettings((prev) => ({ ...prev, ...patch }))
               }
+              autoExpandEnabled={autoExpandEnabled}
+              onToggleAutoExpand={handleToggleAutoExpand}
               canvasBgColor={canvasBgColor}
               onCanvasBgColorChange={handleCanvasBgColorChange}
               paperStyle={paperStyle}
